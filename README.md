@@ -16,7 +16,7 @@ Server nemá **žádné npm závislosti**, stačí Node.js 18+. Web Push (VAPID)
 
 ```bash
 node -v                      # musí být 18 nebo víc; jinak: sudo apt install nodejs
-git clone https://github.com/<tvuj-ucet>/bea-stenatko.git ~/bea
+git clone https://github.com/Pajda98/bea-puppy.git ~/bea
 cd ~/bea
 BEA_PIN=1234 node server.js  # rychlý test → http://<ip-pi>:3000
 ```
