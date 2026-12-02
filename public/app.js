@@ -77,6 +77,8 @@ function renderStatus() {
   const card = $('#statusCard');
   const limit = S.settings.awakeLimitMin * 60000;
   card.classList.toggle('asleep', st.status === 'asleep');
+  const img = st.status === 'asleep' ? '/bea-asleep.jpg' : '/bea-awake.jpg';
+  if (!$('#avatar').src.endsWith(img)) $('#avatar').src = img;
   $('#btnWake').classList.toggle('hidden', st.status === 'awake');
   $('#btnSleep').classList.toggle('hidden', st.status === 'asleep');
   const bar = $('#progressBar');
@@ -98,7 +100,7 @@ function renderStatus() {
     $('#statusLabel').textContent = `Spí od ${hm(st.since)}`;
     $('#statusTime').textContent = dur(t);
     bar.style.width = '100%';
-    bar.style.background = 'rgba(255,255,255,.35)';
+    bar.style.background = 'rgba(230,196,156,.45)';
     $('#statusHint').textContent = 'Psst… 🤫';
   } else {
     $('#statusLabel').textContent = 'Zatím nic nezapsáno';
