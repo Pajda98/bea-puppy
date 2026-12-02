@@ -218,7 +218,8 @@ dialog h3 img { width: 30px; height: 30px; image-rendering: pixelated; }
 .nanny-card { padding: 14px 16px; }
 .nanny-head { display: flex; align-items: center; gap: 10px; }
 .nanny-head img { width: 32px; height: 32px; image-rendering: pixelated; }
-.nanny-actions { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+.nanny-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+#btnListen { grid-column: 1 / -1; }
 .ctl { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 8px; border-radius: var(--r-sm); font-weight: 800;
   background: var(--surface-2); color: var(--text); border: 2px solid var(--line); font-size: .9rem; }
 .ctl.on { background: var(--accent); border-color: var(--accent); color: #fff; }

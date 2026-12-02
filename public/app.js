@@ -172,12 +172,14 @@ function renderNanny() {
   }
   $('#nannyCard').classList.toggle('hidden', !on && !listening);
   const info = [];
-  if (n.soothing) info.push(n.soothing === 'voice' ? 'hraje tvůj hlas' : 'hraje šum');
+  if (n.soothing) info.push('hraje ' + ({ noise: 'šum', music: 'klidná hudba', voice: 'tvůj hlas' }[n.soothing] || 'šum'));
   if (n.live && !listening) info.push('někdo poslouchá');
   if (n.battery != null) info.push(`baterie ${Math.round(n.battery * 100)} %${n.charging ? ' ⚡' : n.charging === false ? ' (není na nabíječce)' : ''}`);
   if (n.smart) info.push('rozpozná štěkání');
   $('#nannyInfo').textContent = info.join(' · ') || 'poslouchá';
   $('#btnNoise').classList.toggle('on', n.soothing === 'noise');
+  $('#btnMusic').classList.toggle('on', n.soothing === 'music');
+  $('#btnMusic').textContent = n.soothing === 'music' ? 'Vypnout' : 'Hudba';
   $('#btnVoice').classList.toggle('on', n.soothing === 'voice');
   $('#btnNoise').textContent = n.soothing === 'noise' ? 'Vypnout' : 'Šum';
   $('#btnVoice').textContent = n.soothing === 'voice' ? 'Vypnout' : 'Můj hlas';
@@ -239,11 +241,12 @@ async function soothe(kind) {
   const playing = S?.nanny.soothing === kind;
   try {
     await api('/api/soothe', { method: 'POST', body: { kind: playing ? 'stop' : kind } });
-    toast(playing ? 'Vypínám uklidňování' : kind === 'voice' ? 'Chůvička pouští tvůj hlas' : 'Chůvička pouští šum', false, 'nanny');
+    toast(playing ? 'Vypínám uklidňování' : 'Chůvička pouští ' + { noise: 'šum', music: 'klidnou hudbu', voice: 'tvůj hlas' }[kind], false, 'nanny');
     setTimeout(refresh, 1500);
   } catch (e) { toast('Nejde: ' + e.message, false); }
 }
 $('#btnNoise').onclick = () => soothe('noise');
+$('#btnMusic').onclick = () => soothe('music');
 $('#btnVoice').onclick = () => soothe('voice');
 
 // ---------- nahrávky kňučení ----------

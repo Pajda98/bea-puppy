@@ -31,7 +31,7 @@ const DEFAULT_SETTINGS = {
   nightEnd: '05:30',
   longCryMin: 3, // upozornit, když kňučení trvá déle
   nannyOfflineMin: 5,
-  autoSoothe: 'off', // off | noise | voice – při kňučení v noci pustit chůvičkou šum / hlas
+  autoSoothe: 'off', // off | noise | music | voice – při kňučení v noci pustit chůvičkou šum / hudbu / hlas
   sootheMin: 10,
 };
 
@@ -621,7 +621,7 @@ async function api(req, res, url) {
     num('longCryMin', 1, 60);
     num('nannyOfflineMin', 2, 60);
     num('sootheMin', 1, 60);
-    if (['off', 'noise', 'voice'].includes(b.autoSoothe)) s.autoSoothe = b.autoSoothe;
+    if (['off', 'noise', 'music', 'voice'].includes(b.autoSoothe)) s.autoSoothe = b.autoSoothe;
     for (const k of ['nightStart', 'nightEnd']) {
       if (/^\d{1,2}:\d{2}$/.test(b[k] || '')) s[k] = b[k];
     }
@@ -672,7 +672,7 @@ async function api(req, res, url) {
     nanny.level = Number.isFinite(b.level) ? Math.round(b.level) : null;
     nanny.battery = Number.isFinite(b.battery) ? b.battery : null;
     nanny.charging = typeof b.charging === 'boolean' ? b.charging : null;
-    nanny.soothing = ['noise', 'voice'].includes(b.soothing) ? b.soothing : null;
+    nanny.soothing = ['noise', 'music', 'voice'].includes(b.soothing) ? b.soothing : null;
     nanny.smart = !!b.smart;
     nanny.canLive = typeof b.canLive === 'boolean' ? b.canLive : null; // null = stará verze chůvičky
     if (nanny.charging !== false) delete nanny.unpluggedSince;
@@ -727,7 +727,7 @@ async function api(req, res, url) {
   if (p === '/api/soothe' && m === 'POST') {
     const b = await readBody(req);
     if (b.kind === 'stop') sendCmd({ type: 'soothe-stop' });
-    else if (['noise', 'voice'].includes(b.kind)) {
+    else if (['noise', 'music', 'voice'].includes(b.kind)) {
       if (b.kind === 'voice' && !db.meta.voice) return json(res, 400, { error: 'Nejdřív nahraj svůj hlas' });
       soothe(b.kind, Math.min(60, Math.max(1, Number(b.minutes) || db.settings.sootheMin)));
     } else return json(res, 400, { error: 'kind?' });

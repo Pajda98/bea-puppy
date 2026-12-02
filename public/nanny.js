@@ -319,9 +319,54 @@ const Live = {
   },
 };
 
-// ---------- uklidňování: hnědý šum nebo nahraný hlas ----------
+// ---------- uklidňování: hnědý šum, klidná hudba nebo nahraný hlas ----------
+
+// Klidná klavírní hudba, generovaná přímo v prohlížeči: 60 BPM (klidový tep psa),
+// jednoduchá melodie v pentatonice, žádné skoky v hlasitosti. Smyčka 64 s.
+async function renderMusic(sr) {
+  const beat = 1, bars = 16, len = bars * 4 * beat + 0.5;
+  const oc = new OfflineAudioContext(1, Math.ceil(sr * len), sr);
+  const lp = oc.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; lp.connect(oc.destination);
+  const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+  const note = (m, t, dur, vel) => {
+    const g = oc.createGain(); g.connect(lp);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.02);
+    g.gain.setTargetAtTime(0, t + 0.02, Math.max(0.4, dur / 2.5));
+    const end = Math.min(len, t + dur * 3 + 1);
+    for (const [k, a] of [[1, 1], [2, 0.3], [3, 0.1], [4, 0.04]]) {
+      const o = oc.createOscillator(); o.frequency.value = hz(m) * k;
+      const og = oc.createGain(); og.gain.value = a;
+      o.connect(og); og.connect(g); o.start(t); o.stop(end);
+    }
+  };
+  // C – Am – F – G – C – Am – F – C, každý akord 2 takty
+  const chords = [[48, 52, 55], [45, 48, 52], [41, 45, 48], [43, 47, 50], [48, 52, 55], [45, 48, 52], [41, 45, 48], [48, 52, 55]];
+  const scale = [64, 67, 69, 72, 74, 76, 79];
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  let idx = 3;
+  chords.forEach((ch, ci) => {
+    const t0 = ci * 8 * beat;
+    // rozložený akord v basu: kořen, kvinta, oktáva, kvinta
+    [ch[0], ch[2], ch[0] + 12, ch[2]].forEach((m, i) => note(m, t0 + i * 2 * beat, 2 * beat, i ? 0.10 : 0.14));
+    if (ci === chords.length - 1) { note(72, t0, 6 * beat, 0.16); return; } // závěr na tónice
+    let t = 0;
+    while (t < 8) {
+      const dur = t === 0 || rnd() < 0.5 ? 2 : rnd() < 0.5 ? 1 : 4;
+      if (t > 0 && rnd() < 0.2) { t += 1; continue; } // nádech
+      if (t === 0) { // na začátku akordu nejbližší akordový tón
+        const tones = scale.map((m, i) => [i, m]).filter(([, m]) => ch.some((c) => (m - c) % 12 === 0));
+        idx = tones.reduce((b, x) => Math.abs(x[0] - idx) < Math.abs(b[0] - idx) ? x : b)[0];
+      } else idx = Math.max(0, Math.min(scale.length - 1, idx + [-1, -1, 1, 1, 0, -2, 2][Math.floor(rnd() * 7)]));
+      const d = Math.min(dur, 8 - t);
+      note(scale[idx], t0 + t * beat, d * beat, 0.13 + rnd() * 0.04);
+      t += d;
+    }
+  });
+  return oc.startRendering();
+}
+
 const Soothe = {
-  active: null, node: null, gain: null, timer: null, until: 0, tick: null,
+  active: null, node: null, gain: null, timer: null, until: 0, tick: null, music: null,
   async play(kind, minutes = 10) {
     this.stop();
     if (!ctx || ctx.state === 'closed') return;
@@ -342,6 +387,12 @@ const Soothe = {
         node = ctx.createBufferSource(); node.buffer = pad; node.loop = true;
       } catch { addLog('Hlas se nepodařilo načíst, pouštím šum'); kind = 'noise'; }
     }
+    if (kind === 'music') {
+      try {
+        if (!this.music || this.music.sampleRate !== ctx.sampleRate) this.music = await renderMusic(ctx.sampleRate);
+        node = ctx.createBufferSource(); node.buffer = this.music; node.loop = true; node.loopEnd = 64;
+      } catch { addLog('Hudbu se nepodařilo připravit, pouštím šum'); kind = 'noise'; }
+    }
     if (kind === 'noise') {
       const len = ctx.sampleRate * 4;
       const b = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -352,13 +403,13 @@ const Soothe = {
     }
     node.connect(g);
     node.start();
-    g.gain.linearRampToValueAtTime(kind === 'voice' ? 1 : 0.5, ctx.currentTime + 3);
+    g.gain.linearRampToValueAtTime(kind === 'noise' ? 0.5 : 1, ctx.currentTime + 3);
     this.node = node; this.gain = g; this.active = kind;
     this.until = Date.now() + minutes * 60000;
     this.timer = setTimeout(() => this.stop(true), minutes * 60000);
     this.tick = setInterval(() => this.show(), 15000);
     this.show();
-    addLog(kind === 'voice' ? `Pouštím tvůj hlas (${minutes} min)` : `Pouštím šum (${minutes} min)`);
+    addLog(`Pouštím ${SOOTHE_NAME[kind]} (${minutes} min)`);
     heartbeat();
   },
   stop(log) {
@@ -379,9 +430,10 @@ const Soothe = {
   show() {
     const el = $('#soothing');
     el.classList.toggle('hidden', !this.active);
-    if (this.active) $('#soothingText').textContent = `${this.active === 'voice' ? 'Hraje tvůj hlas' : 'Hraje šum'} · ještě ${Math.max(1, Math.round((this.until - Date.now()) / 60000))} min`;
+    if (this.active) $('#soothingText').textContent = `Hraje ${SOOTHE_NAME[this.active]} · ještě ${Math.max(1, Math.round((this.until - Date.now()) / 60000))} min`;
   },
 };
+const SOOTHE_NAME = { noise: 'šum', music: 'klidná hudba', voice: 'tvůj hlas' };
 $('#soothingStop').onclick = () => Soothe.stop(true);
 
 // ---------- chytré rozpoznání zvuků (YAMNet, běží jen při hlasitém zvuku) ----------
