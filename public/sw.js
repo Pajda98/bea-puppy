@@ -1,6 +1,6 @@
 // Service worker: notifikace + offline kostra aplikace
-const CACHE = 'bea-v2';
-const SHELL = ['/', '/index.html', '/app.js', '/style.css', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/bea-awake.jpg', '/bea-asleep.jpg'];
+const CACHE = 'bea-v3';
+const SHELL = ['/', '/index.html', '/app.js', '/style.css', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/bea-awake.svg', '/bea-asleep.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

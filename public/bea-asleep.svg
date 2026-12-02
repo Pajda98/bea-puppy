@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <circle cx="100" cy="100" r="100" fill="#2e221c"/>
+  <!-- polštářek -->
+  <ellipse cx="100" cy="172" rx="88" ry="30" fill="#e8457f" opacity=".85"/>
+  <!-- uši (trochu sklopené) -->
+  <path d="M54 100 L30 40 Q32 34 38 37 L90 74 Z" fill="#1d1714"/>
+  <path d="M146 100 L170 40 Q168 34 162 37 L110 74 Z" fill="#1d1714"/>
+  <path d="M58 88 L42 50 L80 74 Z" fill="#b8788f"/>
+  <path d="M142 88 L158 50 L120 74 Z" fill="#b8788f"/>
+  <!-- hlava -->
+  <ellipse cx="100" cy="120" rx="56" ry="50" fill="#1d1714"/>
+  <!-- pálení -->
+  <ellipse cx="76" cy="100" rx="8" ry="4.5" fill="#c98a4b"/>
+  <ellipse cx="124" cy="100" rx="8" ry="4.5" fill="#c98a4b"/>
+  <ellipse cx="72" cy="140" rx="15" ry="12" fill="#c98a4b"/>
+  <ellipse cx="128" cy="140" rx="15" ry="12" fill="#c98a4b"/>
+  <!-- čumák -->
+  <ellipse cx="100" cy="144" rx="24" ry="20" fill="#2b211c"/>
+  <ellipse cx="100" cy="133" rx="11" ry="7.5" fill="#0d0a09"/>
+  <ellipse cx="96" cy="130" rx="3.5" ry="2" fill="#6a5a52"/>
+  <path d="M100 140 V147 M100 147 Q93 153 88 149 M100 147 Q107 153 112 149" stroke="#0d0a09" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <!-- zavřená očka -->
+  <path d="M68 114 Q78 122 88 114" stroke="#c98a4b" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+  <path d="M112 114 Q122 122 132 114" stroke="#c98a4b" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+  <!-- tlapky -->
+  <ellipse cx="74" cy="170" rx="14" ry="9" fill="#c98a4b"/>
+  <ellipse cx="126" cy="170" rx="14" ry="9" fill="#c98a4b"/>
+  <!-- zZz -->
+  <text x="150" y="58" font-family="sans-serif" font-weight="700" font-size="22" fill="#e6c49c">z</text>
+  <text x="164" y="40" font-family="sans-serif" font-weight="700" font-size="16" fill="#e6c49c" opacity=".7">z</text>
+</svg>

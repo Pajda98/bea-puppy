@@ -410,7 +410,7 @@ function serveStatic(req, res, url) {
     const ext = path.extname(file);
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.png' || ext === '.jpg' ? 'max-age=86400' : 'no-cache',
+      'Cache-Control': ext === '.png' || ext === '.svg' ? 'max-age=86400' : 'no-cache',
       ...(rel === '/sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
     });
     res.end(data);

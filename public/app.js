@@ -77,7 +77,7 @@ function renderStatus() {
   const card = $('#statusCard');
   const limit = S.settings.awakeLimitMin * 60000;
   card.classList.toggle('asleep', st.status === 'asleep');
-  const img = st.status === 'asleep' ? '/bea-asleep.jpg' : '/bea-awake.jpg';
+  const img = st.status === 'asleep' ? '/bea-asleep.svg' : '/bea-awake.svg';
   if (!$('#avatar').src.endsWith(img)) $('#avatar').src = img;
   $('#btnWake').classList.toggle('hidden', st.status === 'awake');
   $('#btnSleep').classList.toggle('hidden', st.status === 'asleep');
