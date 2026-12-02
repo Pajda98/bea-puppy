@@ -186,7 +186,7 @@ function renderNanny() {
 }
 
 // ---------- živý poslech ----------
-let listening = false, listenRetries = 0;
+let listening = false, listenRetries = 0, listenTimer = null;
 async function startListen() {
   const a = $('#liveAudio');
   try {
@@ -194,17 +194,24 @@ async function startListen() {
     listening = true;
     a.src = `/api/live/stream?t=${token}`;
     setListenUI('Připojuji…');
+    clearTimeout(listenTimer);
+    // když do 15 s nepřijde zvuk, chůvička nejspíš nic neposílá
+    listenTimer = setTimeout(() => {
+      if (listening && (a.paused || a.readyState < 3)) { stopListen(); toast('Chůvička neposílá zvuk. Na starém telefonu obnov stránku chůvičky.', false, 'nanny'); }
+    }, 15000);
     await a.play();
     if (listening && !a.paused) setListenUI('Poslouchám');
   } catch (e) {
+    if (e.name === 'AbortError') return; // přehrávání přerušeno vypnutím nebo novým připojením
     stopListen(false);
-    toast(e.message === '409' || /neposlouch/i.test(e.message) ? 'Chůvička teď neposlouchá' : 'Poslech nejde: ' + e.message, false, 'nanny');
+    toast(/^\d+$/.test(e.message) ? 'Poslech nejde (' + e.message + ')' : e.message, false, 'nanny');
   }
 }
 function stopListen(tellServer = true) {
   const a = $('#liveAudio');
   listening = false;
   listenRetries = 0;
+  clearTimeout(listenTimer);
   a.pause();
   a.removeAttribute('src');
   a.load();

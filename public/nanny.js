@@ -496,9 +496,14 @@ async function heartbeat() {
   loudSinceHb = 0; framesSinceHb = 0;
   const r = await post('/api/nanny/heartbeat', {
     listening: true, level: lastLevel, battery, charging, activity: Soothe.active ? null : activity,
-    soothing: Soothe.active, smart: Smart.on(), minutes,
+    soothing: Soothe.active, smart: Smart.on(), minutes, canLive: !!REC_TYPE,
   });
   if (r) pendingMinutes = pendingMinutes.filter((m) => m[0] > (r.lastMinute || 0));
+  // nová verze na serveru → obnovit stránku (poslech se po obnovení spustí sám), ale ne uprostřed dění
+  if (r?.build) {
+    heartbeat.build ??= r.build;
+    if (r.build !== heartbeat.build && !episode && !Live.id && !Soothe.active && !pendingMinutes.length) location.reload();
+  }
   $('#battery').textContent = battery != null ? `${Math.round(battery * 100)} %${charging ? ' ⚡' : ''}` : '';
 }
 

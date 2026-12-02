@@ -105,7 +105,9 @@ function isNight(date = new Date()) {
   return s > e ? now >= s || now < e : now >= s && now < e;
 }
 
-const nanny = { lastSeen: 0, listening: false, level: null, battery: null, charging: null, soothing: null, smart: false };
+const nanny = { lastSeen: 0, listening: false, level: null, battery: null, charging: null, soothing: null, smart: false, canLive: null };
+// otisk souboru chůvičky – když se po nasazení změní, chůvička se sama obnoví
+const NANNY_BUILD = crypto.createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'public', 'nanny.js'))).digest('hex').slice(0, 10);
 const activity = []; // [{ts, frac}] podíl hlasitých rámců z heartbeatů za posledních pár minut
 
 // ---------- push ----------
@@ -672,6 +674,7 @@ async function api(req, res, url) {
     nanny.charging = typeof b.charging === 'boolean' ? b.charging : null;
     nanny.soothing = ['noise', 'voice'].includes(b.soothing) ? b.soothing : null;
     nanny.smart = !!b.smart;
+    nanny.canLive = typeof b.canLive === 'boolean' ? b.canLive : null; // null = stará verze chůvičky
     if (nanny.charging !== false) delete nanny.unpluggedSince;
     if (nanny.charging && db.meta.chargePushed) { delete db.meta.chargePushed; save(); }
     if ((nanny.charging || nanny.battery >= 0.3) && db.meta.lowBatteryPushed) { delete db.meta.lowBatteryPushed; save(); }
@@ -681,7 +684,7 @@ async function api(req, res, url) {
       delete db.meta.nannyOfflinePushed;
       save();
     }
-    return json(res, 200, { ok: true, settings: db.settings, lastMinute: lastLevelTs, hasVoice: !!db.meta.voice });
+    return json(res, 200, { ok: true, settings: db.settings, lastMinute: lastLevelTs, hasVoice: !!db.meta.voice, build: NANNY_BUILD });
   }
 
   if (p === '/api/nanny/commands' && m === 'GET') {
@@ -733,6 +736,8 @@ async function api(req, res, url) {
 
   if (p === '/api/live/start' && m === 'POST') {
     if (Date.now() - nanny.lastSeen > 60000 || !nanny.listening) return json(res, 409, { error: 'Chůvička teď neposlouchá' });
+    if (nanny.canLive === null) return json(res, 409, { error: 'Na starém telefonu běží stará verze chůvičky – obnov tam stránku' });
+    if (!nanny.canLive) return json(res, 409, { error: 'Prohlížeč na telefonu chůvičky neumí posílat zvuk' });
     if (!live.id || Date.now() - live.started > 6000) startLive();
     const token = crypto.randomBytes(16).toString('hex');
     liveTokens.set(token, Date.now() + 30 * 60000);
