@@ -98,6 +98,23 @@
       <button data-log="note"><img src="/icons/note.png" alt="">Poznámka</button>
     </div>
 
+    <section id="mealCard" class="card meal-card">
+      <div class="nanny-head">
+        <img src="/icons/eat.png" alt="">
+        <div><b>Krmení</b><div id="mealInfo" class="muted small-text"></div></div>
+        <button id="btnTreat" class="ctl treat"><img src="/icons/treat.png" alt="">Pamlsek</button>
+      </div>
+      <div id="mealPending" class="meal-pending hidden">
+        <p id="mealPendingText"></p>
+        <div class="meal-actions">
+          <button class="ctl" data-ate="all">Snědla vše</button>
+          <button class="ctl" data-ate="part">Část</button>
+          <button class="ctl" data-ate="none">Nic</button>
+        </div>
+      </div>
+      <p id="mealWarn" class="meal-warn hidden"></p>
+    </section>
+
     <h2>Dnes</h2>
     <ul id="timeline" class="timeline"></ul>
     <p class="muted center small-text">Klepnutím na záznam opravíš čas nebo ho smažeš.</p>
@@ -132,6 +149,11 @@
     <div class="card">
       <div class="card-head"><img src="/icons/pee.png" alt=""><h2>Podložka</h2></div>
       <div id="pottyTable"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><img src="/icons/eat.png" alt=""><h2>Jídlo</h2></div>
+      <div id="mealTable"></div>
+      <p id="mealTrend" class="muted small-text"></p>
     </div>
   </section>
 
@@ -183,6 +205,9 @@
           <option value="voice">Můj nahraný hlas</option>
         </select>
       </label>
+      <label>Připomenout odebrání misky po (min)
+        <input id="sBowlMin" type="number" min="5" max="60">
+      </label>
       <label>Uklidňovat po dobu (min)
         <input id="sSootheMin" type="number" min="1" max="60">
       </label>
@@ -216,12 +241,34 @@
   <button data-tab="settings"><img src="/icons/settings.png" alt="">Nastavení</button>
 </nav>
 
+<dialog id="mealDlg">
+  <form method="dialog">
+    <h3><img src="/icons/eat.png" alt="">Jídlo</h3>
+    <label class="check"><input type="checkbox" id="mealTopper"> S přídavkem (paštika, konzerva…)</label>
+    <p class="muted small-text">Přídavek dej hned a vždy stejně, ne až když odmítne – jinak se naučí, že odmítání se vyplácí.</p>
+    <button value="bowl" class="primary big">Dávám misku</button>
+    <p class="muted small-text center">nebo už je po jídle:</p>
+    <div class="row meal-now">
+      <button value="all">Snědla vše</button>
+      <button value="part">Část</button>
+      <button value="none">Nic</button>
+    </div>
+    <button value="cancel" class="danger">Zrušit</button>
+  </form>
+</dialog>
+
 <dialog id="editDlg">
   <form method="dialog">
     <h3 id="editTitle">Upravit</h3>
     <label>Čas <input id="editTime" type="time"></label>
     <label>Den <input id="editDate" type="date"></label>
     <label>Poznámka <input id="editNote" maxlength="300"></label>
+    <div id="editMeal" class="hidden">
+      <label>Snědla
+        <select id="editAte"><option value="">ještě nevím</option><option value="all">vše</option><option value="part">část</option><option value="none">nic</option></select>
+      </label>
+      <label class="check"><input type="checkbox" id="editTopper"> S přídavkem (paštika…)</label>
+    </div>
     <div class="row">
       <button value="delete" class="danger">Smazat</button>
       <button value="cancel">Zrušit</button>

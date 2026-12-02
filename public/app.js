@@ -4,9 +4,10 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 
 const LABELS = {
   wake: ['wake', 'Vzbudila se'], sleep: ['sleep', 'Usnula'], pee: ['pee', 'Čůrání'], poop: ['poop', 'Kakání'],
-  accident: ['accident', 'Nehoda mimo podložku'], eat: ['eat', 'Jídlo'], play: ['play', 'Hra'], train: ['train', 'Trénink'],
+  accident: ['accident', 'Nehoda mimo podložku'], eat: ['eat', 'Jídlo'], treat: ['treat', 'Pamlsek'], play: ['play', 'Hra'], train: ['train', 'Trénink'],
   leave: ['leave', 'Odešli jsme'], return: ['home', 'Jsme zpět'], note: ['note', 'Poznámka'], cry: ['cry', 'Kňučení'],
 };
+const ATE = { all: 'snědla vše', part: 'snědla část', none: 'nesnědla nic' };
 const CRY_KIND = { whine: 'Kňučení', bark: 'Štěkání', other: 'Jiný zvuk' };
 const iconUrl = (type) => `/icons/${(LABELS[type] || ['note'])[0]}.png`;
 function greeting() {
@@ -87,6 +88,7 @@ function render() {
   $('#hello').textContent = greeting();
   renderStatus();
   renderTimeline();
+  renderMeals();
   renderNanny();
   if (!$('#tab-stats').classList.contains('hidden')) renderStats();
 }
@@ -148,6 +150,7 @@ function renderTimeline() {
     const li = document.createElement('li');
     let extra = '';
     if (e.type === 'cry') extra = e.open ? ' – právě teď' : ` – ${e.dur >= 60 ? Math.round(e.dur / 60) + ' min' : e.dur + ' s'}`;
+    if (e.type === 'eat') extra = (e.ate ? ` – ${ATE[e.ate]}` : e.bowl ? ' – miska venku' : '') + (e.topper ? ' · s přídavkem' : '');
     const shown = e.type === 'cry' ? CRY_KIND[e.kind] || label : label;
     li.innerHTML = `<span class="t">${hm(e.ts)}</span><img class="i" src="${iconUrl(e.type)}" alt="">
       <span class="l">${shown}${extra}${e.note ? `<br><span class="by">${esc(e.note)}</span>` : ''}</span>
@@ -418,19 +421,90 @@ function renderStats() {
     const c = (type) => ev.filter((e) => e.type === type).length;
     prow += `<tr><td>${DAYS[d.getDay()]} ${d.getDate()}.</td><td>${c('pee')}</td><td>${c('poop')}</td><td>${c('accident') || '–'}</td></tr>`;
   }
+  // jídlo
+  let mrow = '';
+  const week = (k0) => {
+    const ev = S.events.filter((e) => e.type === 'eat' && e.ts >= startOfDay(t) - (k0 + 6) * 864e5 && e.ts < startOfDay(t) - (k0 - 1) * 864e5);
+    return { n: ev.length, top: ev.filter((e) => e.topper).length };
+  };
+  for (let k = 0; k < 7; k++) {
+    const from = startOfDay(t) - k * 864e5;
+    const d = new Date(from);
+    const ev = S.events.filter((e) => e.ts >= from && e.ts < from + 864e5);
+    const meals = ev.filter((e) => e.type === 'eat');
+    const dots = meals.map((e) => `<i class="ate ${e.ate || 'unk'}${e.topper ? ' topper' : ''}" title="${e.ate ? ATE[e.ate] : 'nezapsáno'}${e.topper ? ', s přídavkem' : ''}"></i>`).join('');
+    mrow += `<tr><td>${DAYS[d.getDay()]} ${d.getDate()}.</td><td class="dots">${dots || '–'}</td><td>${meals.filter((e) => e.topper).length || '–'}</td><td>${ev.filter((e) => e.type === 'treat').length || '–'}</td></tr>`;
+  }
+  $('#mealTable').innerHTML = `<table><tr><th>Den</th><th>Jídla</th><th>S přídavkem</th><th><img src="/icons/treat.png" alt="Pamlsky"></th></tr>${mrow}</table>
+    <div class="legend"><span><i class="ate all"></i>vše</span><span><i class="ate part"></i>část</span><span><i class="ate none"></i>nic</span><span><i class="ate all topper"></i>s přídavkem</span></div>`;
+  const w1 = week(0), w0 = week(7);
+  $('#mealTrend').textContent = w1.n
+    ? `Přídavek tento týden u ${w1.top} z ${w1.n} jídel${w0.n ? `, minulý týden ${w0.top} z ${w0.n}` : ''}. Cíl: postupně ubírat až na nulu.`
+    : '';
+
   $('#pottyTable').innerHTML = `<table><tr><th>Den</th><th><img src="/icons/pee.png" alt="Čůrání"></th><th><img src="/icons/poop.png" alt="Kakání"></th><th><img src="/icons/accident.png" alt="Nehoda"></th></tr>${prow}</table>`;
 }
 
+// ---------- krmení ----------
+const isPending = (e) => e.type === 'eat' && e.bowl && !e.ate && now() - e.ts < 3 * 3600e3;
+function renderMeals() {
+  const from = startOfDay(now());
+  const today = S.events.filter((e) => e.ts >= from);
+  const meals = today.filter((e) => e.type === 'eat');
+  const treats = today.filter((e) => e.type === 'treat').length;
+  const all = meals.filter((e) => e.ate === 'all').length;
+  $('#mealInfo').textContent = meals.length || treats
+    ? `dnes jídel ${meals.length}${meals.some((e) => e.ate) ? ` (celých ${all})` : ''} · pamlsků ${treats}`
+    : 'dnes zatím nic';
+  $('#btnTreat').lastChild.textContent = treats ? `Pamlsek · ${treats}` : 'Pamlsek';
+
+  const pend = S.events.filter(isPending).pop();
+  $('#mealPending').classList.toggle('hidden', !pend);
+  if (pend) {
+    const mins = Math.floor((now() - pend.ts) / 60000), lim = S.settings.bowlMin || 15;
+    $('#mealPendingText').textContent = mins >= lim
+      ? `Miska je venku už ${mins} min – odeber ji a zapiš, jak jedla.`
+      : `Miska venku od ${hm(pend.ts)}${pend.topper ? ' (s přídavkem)' : ''} · odeber v ${hm(pend.ts + lim * 60000)}`;
+    $('#mealPending').classList.toggle('late', mins >= lim);
+    $('#mealPending').dataset.id = pend.id;
+  }
+
+  // dvě poslední jídla nic → upozornit na veterináře
+  const done = S.events.filter((e) => e.type === 'eat' && e.ate).slice(-2);
+  const refuse = done.length === 2 && done.every((e) => e.ate === 'none') && now() - done[1].ts < 24 * 3600e3;
+  $('#mealWarn').classList.toggle('hidden', !refuse);
+  if (refuse) $('#mealWarn').textContent = `${S.dog || 'Bea'} nesnědla dvě jídla po sobě. Když odmítá i pamlsky, je malátná, zvrací nebo má průjem, volej veterináře. Malé štěně by nemělo hladovět dlouho.`;
+}
+$$('#mealPending [data-ate]').forEach((b) => b.onclick = async () => {
+  try {
+    await api('/api/events/' + $('#mealPending').dataset.id, { method: 'PATCH', body: { ate: b.dataset.ate } });
+    toast(`Jídlo · ${ATE[b.dataset.ate]}`, false, 'eat');
+    refresh();
+  } catch (e) { toast('Nejde: ' + e.message, false); }
+});
+$('#btnTreat').onclick = () => log('treat');
+function openMeal() {
+  const last = S?.events.filter((e) => e.type === 'eat' && (e.ate || e.bowl)).pop();
+  $('#mealTopper').checked = !!last?.topper;
+  $('#mealDlg').showModal();
+}
+$('#mealDlg').addEventListener('close', () => {
+  const v = $('#mealDlg').returnValue;
+  $('#mealDlg').returnValue = '';
+  if (v === 'bowl' || ATE[v]) log('eat', { topper: $('#mealTopper').checked, ...(ATE[v] ? { ate: v } : {}) });
+});
+
 // ---------- zápis ----------
 let lastLogged = null;
-async function log(type) {
+async function log(type, extra = {}) {
+  if (type === 'eat' && !extra.topper && extra.topper !== false) return openMeal();
   let note;
   if (type === 'note') {
     note = prompt('Poznámka:');
     if (!note) return;
   }
   try {
-    const ev = await api('/api/events', { method: 'POST', body: { type, by: store.user, note } });
+    const ev = await api('/api/events', { method: 'POST', body: { type, by: store.user, note, ...extra } });
     lastLogged = ev;
     if (navigator.vibrate) navigator.vibrate(30);
     toast(`${LABELS[type][1]} · ${hm(ev.ts)}`, true, type);
@@ -465,12 +539,15 @@ function openEdit(e) {
   $('#editTime').value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   $('#editDate').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   $('#editNote').value = e.note || '';
+  $('#editMeal').classList.toggle('hidden', e.type !== 'eat');
+  $('#editAte').value = e.ate || '';
+  $('#editTopper').checked = !!e.topper;
   $('#editDlg').showModal();
 }
 $('#editDlg').addEventListener('close', async () => {
   const action = $('#editDlg').returnValue;
   if (!editing) return;
-  const id = editing.id;
+  const id = editing.id, editType = editing.type;
   editing = null;
   try {
     if (action === 'delete') {
@@ -480,7 +557,7 @@ $('#editDlg').addEventListener('close', async () => {
       const [y, mo, da] = $('#editDate').value.split('-').map(Number);
       const [h, mi] = $('#editTime').value.split(':').map(Number);
       const ts = new Date(y, mo - 1, da, h, mi).getTime();
-      await api('/api/events/' + id, { method: 'PATCH', body: { ts, note: $('#editNote').value } });
+      await api('/api/events/' + id, { method: 'PATCH', body: { ts, note: $('#editNote').value, ...(editType === 'eat' ? { ate: $('#editAte').value, topper: $('#editTopper').checked } : {}) } });
     }
     refresh();
   } catch (e) { toast('Chyba: ' + e.message, false); }
@@ -531,6 +608,7 @@ function fillSettings() {
     $('#sLongCry').value = S.settings.longCryMin;
     $('#sAutoSoothe').value = S.settings.autoSoothe || 'off';
     $('#sSootheMin').value = S.settings.sootheMin || 10;
+    $('#sBowlMin').value = S.settings.bowlMin || 15;
     $('#sSootheVol').value = S.settings.sootheVol ?? 50;
     $('#sSootheVolVal').textContent = $('#sSootheVol').value + ' %';
   }
@@ -557,7 +635,7 @@ $('#btnSaveSettings').onclick = async () => {
     await api('/api/settings', { method: 'POST', body: {
       awakeLimitMin: +$('#sAwake').value, napRepeatMin: +$('#sRepeat').value,
       nightStart: $('#sNightStart').value, nightEnd: $('#sNightEnd').value, longCryMin: +$('#sLongCry').value,
-      autoSoothe: $('#sAutoSoothe').value, sootheMin: +$('#sSootheMin').value, sootheVol: +$('#sSootheVol').value,
+      autoSoothe: $('#sAutoSoothe').value, sootheMin: +$('#sSootheMin').value, sootheVol: +$('#sSootheVol').value, bowlMin: +$('#sBowlMin').value,
     } });
     toast('Uloženo', false, 'settings');
     refresh();

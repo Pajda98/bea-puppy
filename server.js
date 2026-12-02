@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS = {
   autoSoothe: 'off', // off | noise | music | voice – při kňučení v noci pustit chůvičkou šum / hudbu / hlas
   sootheMin: 10,
   sootheVol: 50, // hlasitost uklidnění v % (50 = výchozí)
+  bowlMin: 15, // po kolika minutách připomenout odebrání misky
 };
 
 let db = {
@@ -162,6 +163,21 @@ function tick() {
         url: '/',
       }, { topic: 'nap', ttl: 900 });
     }
+  }
+
+  // 1b) Odebrat misku – jen tomu, kdo misku dal (když má notifikace), jinak všem
+  const bowl = db.events.find((e) => e.type === 'eat' && e.bowl && !e.ate && !e.bowlPushed
+    && now - e.ts >= (s.bowlMin || 15) * 60000 && now - e.ts < 3 * 3600e3);
+  if (bowl) {
+    bowl.bowlPushed = true;
+    save();
+    const mine = db.subs.some((x) => x.user && x.user === bowl.by);
+    pushTo((x) => !mine || x.user === bowl.by, {
+      title: 'Odeber misku',
+      body: `Miska je venku ${s.bowlMin || 15} min. Klepni a zapiš, jak ${DOG} jedla.`,
+      tag: 'bowl',
+      url: '/',
+    }, { topic: 'bowl', ttl: 1800 });
   }
 
   // 2) Dlouhé kňučení
@@ -518,8 +534,9 @@ setInterval(() => {
 }, 3600e3).unref();
 
 const EVENT_TYPES = new Set([
-  'wake', 'sleep', 'pee', 'poop', 'accident', 'eat', 'play', 'train', 'leave', 'return', 'note',
+  'wake', 'sleep', 'pee', 'poop', 'accident', 'eat', 'treat', 'play', 'train', 'leave', 'return', 'note',
 ]);
+const ATE = new Set(['all', 'part', 'none']);
 const clean = (s, n = 40) => String(s || '').slice(0, n);
 
 async function api(req, res, url) {
@@ -587,6 +604,11 @@ async function api(req, res, url) {
     const ts = Number.isFinite(b.ts) && b.ts <= Date.now() + 60000 ? b.ts : Date.now();
     const ev = { id: crypto.randomUUID(), type: b.type, ts, by: clean(b.by) };
     if (b.note) ev.note = clean(b.note, 300);
+    if (b.type === 'eat') {
+      // bez výsledku = miska je venku, výsledek se doplní později
+      if (ATE.has(b.ate)) ev.ate = b.ate; else ev.bowl = true;
+      if (b.topper) ev.topper = true;
+    }
     db.events.push(ev);
     if (b.type === 'return') delete db.meta.nannyOfflinePushed;
     save();
@@ -606,6 +628,11 @@ async function api(req, res, url) {
       const b = await readBody(req);
       if (Number.isFinite(b.ts) && b.ts <= Date.now() + 60000) ev.ts = b.ts;
       if (typeof b.note === 'string') ev.note = clean(b.note, 300);
+      if (ev.type === 'eat') {
+        if (ATE.has(b.ate)) { ev.ate = b.ate; ev.ateTs ??= Date.now(); }
+        else if (b.ate === '') delete ev.ate;
+        if (typeof b.topper === 'boolean') { if (b.topper) ev.topper = true; else delete ev.topper; }
+      }
       save();
       return json(res, 200, ev);
     }
@@ -622,6 +649,7 @@ async function api(req, res, url) {
     num('longCryMin', 1, 60);
     num('nannyOfflineMin', 2, 60);
     num('sootheMin', 1, 60);
+    num('bowlMin', 5, 60);
     const oldVol = s.sootheVol;
     num('sootheVol', 5, 100);
     if (s.sootheVol !== oldVol && nanny.soothing) sendCmd({ type: 'soothe-vol', vol: s.sootheVol });

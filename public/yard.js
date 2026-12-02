@@ -216,7 +216,7 @@
     react(type) {
       if (mode !== 'awake' || reduced.matches) return;
       if (type === 'play') { say('Hraní!', 1000); act((my) => zoomies(my, 5)); }
-      else if (type === 'eat') act(goEat);
+      else if (type === 'eat' || type === 'treat') act(goEat);
       else if (type === 'train') { say('Sedni!', 1400); act((my) => trick('flipjump', 900, my)); }
       else if (type === 'pee' || type === 'poop') { say('Hodná!', 1400); act((my) => trick('hop', 550, my)); }
     },
