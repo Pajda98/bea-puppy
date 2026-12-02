@@ -115,7 +115,7 @@ async function stop() {
   Clip.cancel(); Live.stop(); Soothe.stop(); Smart.detach();
   stream?.getTracks().forEach((t) => t.stop());
   ctx?.close();
-  wakeLock?.release().catch(() => {});
+  wakeLock?.release().catch(() => {}); wakeLock = null; stopWakeVideo();
   await post('/api/nanny/heartbeat', { listening: false });
   $('#start').classList.remove('hidden');
   $('#live').classList.add('hidden');
@@ -575,17 +575,59 @@ async function heartbeat() {
   $('#battery').textContent = battery != null ? `${Math.round(battery * 100)} %${charging ? ' ⚡' : ''}` : '';
 }
 
+// ---------- obrazovka nesmí zhasnout ----------
+// iOS zámek obrazovky občas sám uvolní (notifikace, ovládací centrum, přepnutí aplikace),
+// proto ho po uvolnění a každou minutu obnovujeme. Když Wake Lock API chybí nebo selže,
+// záložně hraje neviditelné ztlumené video (přehrávané video drží displej rozsvícený).
+let wlBusy = false, wlLost = false, wlVideo = null;
 async function requestWakeLock() {
+  if (wlBusy || !running || document.hidden) return;
+  if (wakeLock && !wakeLock.released) return;
+  wlBusy = true;
   try {
-    if ('wakeLock' in navigator) {
-      wakeLock = await navigator.wakeLock.request('screen');
-      $('#wlWarn').classList.add('hidden');
-    } else $('#wlWarn').classList.remove('hidden');
-  } catch { $('#wlWarn').classList.remove('hidden'); }
+    if (!('wakeLock' in navigator)) throw new Error('unsupported');
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => {
+      if (!running) return;
+      wlLost = true;
+      setTimeout(requestWakeLock, 1000);
+    });
+    if (wlLost) { addLog('Obrazovka: zámek obnoven'); wlLost = false; }
+    stopWakeVideo();
+    $('#wlWarn').classList.add('hidden');
+  } catch {
+    $('#wlWarn').classList.toggle('hidden', await startWakeVideo());
+  } finally { wlBusy = false; }
+}
+async function startWakeVideo() {
+  try {
+    if (!wlVideo) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 2;
+      const g = c.getContext('2d');
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.loop = true;
+      v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:.01;pointer-events:none;bottom:0;left:0';
+      v.srcObject = c.captureStream(1);
+      // video musí mít měnící se snímky, jinak ho iOS bere jako stojící
+      let f = 0; v._tick = setInterval(() => { g.fillStyle = f++ % 2 ? '#000' : '#010101'; g.fillRect(0, 0, 2, 2); }, 1000);
+      document.body.appendChild(v);
+      wlVideo = v;
+    }
+    await wlVideo.play();
+    return true;
+  } catch { return false; }
+}
+function stopWakeVideo() {
+  if (!wlVideo) return;
+  clearInterval(wlVideo._tick); wlVideo.pause(); wlVideo.srcObject = null; wlVideo.remove(); wlVideo = null;
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && running) requestWakeLock();
 });
+setInterval(requestWakeLock, 60000);
+// klepnutí je uživatelské gesto – některé prohlížeče bez něj zámek ani video nepovolí
+document.addEventListener('pointerdown', () => { if (running && (!wakeLock || wakeLock.released)) requestWakeLock(); });
 
 $('#sens').value = sens;
 $('#sensV').textContent = sens + ' dB';
