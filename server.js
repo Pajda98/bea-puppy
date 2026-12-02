@@ -33,6 +33,7 @@ const DEFAULT_SETTINGS = {
   nannyOfflineMin: 5,
   autoSoothe: 'off', // off | noise | music | voice – při kňučení v noci pustit chůvičkou šum / hudbu / hlas
   sootheMin: 10,
+  sootheVol: 50, // hlasitost uklidnění v % (50 = výchozí)
 };
 
 let db = {
@@ -287,7 +288,7 @@ function takeCmds(req) {
 
 function soothe(kind, minutes = db.settings.sootheMin) {
   if (kind === 'voice' && !db.meta.voice) kind = 'noise';
-  sendCmd({ type: 'soothe', kind, minutes });
+  sendCmd({ type: 'soothe', kind, minutes, vol: db.settings.sootheVol ?? 50 });
 }
 
 // ---------- živý poslech: chůvička posílá 1s kousky nahrávky, server je přeposílá posluchačům ----------
@@ -621,6 +622,9 @@ async function api(req, res, url) {
     num('longCryMin', 1, 60);
     num('nannyOfflineMin', 2, 60);
     num('sootheMin', 1, 60);
+    const oldVol = s.sootheVol;
+    num('sootheVol', 5, 100);
+    if (s.sootheVol !== oldVol && nanny.soothing) sendCmd({ type: 'soothe-vol', vol: s.sootheVol });
     if (['off', 'noise', 'music', 'voice'].includes(b.autoSoothe)) s.autoSoothe = b.autoSoothe;
     for (const k of ['nightStart', 'nightEnd']) {
       if (/^\d{1,2}:\d{2}$/.test(b[k] || '')) s[k] = b[k];

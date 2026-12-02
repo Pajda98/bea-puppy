@@ -286,7 +286,8 @@ async function pollCommands() {
   }
 }
 function handleCommand(c) {
-  if (c.type === 'soothe') Soothe.play(c.kind, c.minutes);
+  if (c.type === 'soothe') Soothe.play(c.kind, c.minutes, c.vol);
+  else if (c.type === 'soothe-vol') Soothe.setVol(c.vol);
   else if (c.type === 'soothe-stop') Soothe.stop(true);
   else if (c.type === 'live') Live.start(c.id);
   else if (c.type === 'live-stop') Live.stop(c.id);
@@ -367,7 +368,7 @@ async function renderMusic(sr) {
 
 const Soothe = {
   active: null, node: null, gain: null, timer: null, until: 0, tick: null, music: null,
-  async play(kind, minutes = 10) {
+  async play(kind, minutes = 10, volPct = 50) {
     this.stop();
     if (!ctx || ctx.state === 'closed') return;
     if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
@@ -404,7 +405,10 @@ const Soothe = {
     node.connect(g);
     node.start();
     // náběh pozvolna (kvadraticky – ucho vnímá hlasitost logaritmicky), hudba potichu
-    const [vol, fade] = { music: [0.35, 30], noise: [0.5, 20], voice: [1, 3] }[kind];
+    // volPct: 50 % = výchozí hlasitost, 100 % = dvojnásobek
+    const [base, fade] = { music: [0.35, 30], noise: [0.5, 20], voice: [1, 3] }[kind];
+    const vol = base * (volPct || 50) / 50;
+    this.base = base; this.fadeEnd = ctx.currentTime + fade;
     // po krocích lineárních rampách (dají se přerušit při vypnutí, na rozdíl od setValueCurveAtTime)
     g.gain.setValueAtTime(0, ctx.currentTime);
     for (let i = 1; i <= 16; i++) g.gain.linearRampToValueAtTime(vol * (i / 16) ** 2, ctx.currentTime + fade * i / 16);
@@ -415,6 +419,14 @@ const Soothe = {
     this.show();
     addLog(`Pouštím ${SOOTHE_NAME[kind]} (${minutes} min)`);
     heartbeat();
+  },
+  // změna hlasitosti za běhu – plynule, během náběhu se jen přenastaví cíl náběhu
+  setVol(volPct) {
+    if (!this.gain || !volPct) return;
+    const g = this.gain.gain, now = ctx.currentTime, target = this.base * volPct / 50;
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now);
+    g.linearRampToValueAtTime(target, now + Math.max(2, this.fadeEnd - now));
+    addLog(`Hlasitost uklidnění ${volPct} %`);
   },
   stop(log) {
     clearTimeout(this.timer); clearInterval(this.tick);

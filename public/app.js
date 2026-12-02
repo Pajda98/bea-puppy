@@ -531,6 +531,8 @@ function fillSettings() {
     $('#sLongCry').value = S.settings.longCryMin;
     $('#sAutoSoothe').value = S.settings.autoSoothe || 'off';
     $('#sSootheMin').value = S.settings.sootheMin || 10;
+    $('#sSootheVol').value = S.settings.sootheVol ?? 50;
+    $('#sSootheVolVal').textContent = $('#sSootheVol').value + ' %';
   }
   renderVoice();
   $('#nannyLink').href = location.origin + '/chuvicka';
@@ -543,12 +545,19 @@ function fillSettings() {
 $('#setUser').onchange = () => { store.user = $('#setUser').value.trim(); resubscribe(); };
 $('#setCryMode').onchange = () => { store.cryMode = $('#setCryMode').value; resubscribe(); };
 $('#setNap').onchange = () => { store.napAlerts = $('#setNap').checked; resubscribe(); };
+$('#sSootheVol').oninput = () => { $('#sSootheVolVal').textContent = $('#sSootheVol').value + ' %'; };
+$('#sSootheVol').onchange = async () => {
+  try {
+    await api('/api/settings', { method: 'POST', body: { sootheVol: +$('#sSootheVol').value } });
+    toast(S?.nanny?.soothing ? 'Hlasitost změněna i na chůvičce' : 'Hlasitost uložena', false, 'settings');
+  } catch (e) { toast('Chyba: ' + e.message, false); }
+};
 $('#btnSaveSettings').onclick = async () => {
   try {
     await api('/api/settings', { method: 'POST', body: {
       awakeLimitMin: +$('#sAwake').value, napRepeatMin: +$('#sRepeat').value,
       nightStart: $('#sNightStart').value, nightEnd: $('#sNightEnd').value, longCryMin: +$('#sLongCry').value,
-      autoSoothe: $('#sAutoSoothe').value, sootheMin: +$('#sSootheMin').value,
+      autoSoothe: $('#sAutoSoothe').value, sootheMin: +$('#sSootheMin').value, sootheVol: +$('#sSootheVol').value,
     } });
     toast('Uloženo', false, 'settings');
     refresh();
