@@ -36,7 +36,18 @@ async function api(path, opts = {}) {
     headers: { 'Content-Type': 'application/json', 'x-pin': store.pin, ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
-  if (res.status === 401) { showLogin('Špatný PIN'); throw new Error('401'); }
+  if (res.status === 401) {
+    // špatný (třeba starý) PIN zapomenout, ať appka nezkouší dál a nezablokuje domácnost
+    localStorage.removeItem('bea.pin');
+    showLogin('Špatný PIN');
+    throw new Error('401');
+  }
+  if (res.status === 429) {
+    localStorage.removeItem('bea.pin'); // nezkoušet dál na pozadí, jinak by se blokace prodlužovala
+    const min = Math.max(1, Math.ceil(Number(res.headers.get('Retry-After') || 60) / 60));
+    showLogin(`Příliš mnoho špatných pokusů. Zkus to znovu za ${min} min.`);
+    throw new Error('429');
+  }
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || res.status);
   return data;

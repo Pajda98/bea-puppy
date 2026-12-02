@@ -1,5 +1,5 @@
 // Service worker: notifikace + offline kostra aplikace
-const CACHE = 'bea-v9';
+const CACHE = 'bea-v10';
 const SHELL = [
   '/', '/index.html', '/app.js', '/yard.js', '/style.css', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/bea-stand.png', '/bea-run.png', '/bea-sleep.png', '/room-day.png',

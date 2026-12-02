@@ -211,6 +211,7 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
 };
 
 function json(res, code, obj) {
@@ -247,6 +248,86 @@ function pinOk(req) {
   return given.length === want.length && crypto.timingSafeEqual(given, want);
 }
 
+// ---------- omezení pokusů o PIN ----------
+// Po 5 špatných pokusech z jedné IP je IP zablokovaná na 15 min, každé další zablokování 2× déle (max 24 h).
+// Když přijde hodně špatných pokusů celkově (útok z více adres), stačí neznámé IP jeden špatný pokus.
+// IP, ze které se někdo v posledních 30 dnech správně přihlásil („důvěryhodná“, typicky domov),
+// se se správným PINem dostane dovnitř i během blokace – překlep v rodině tak nezablokuje chůvičku.
+const LIMIT = {
+  maxFails: 5,
+  windowMs: 15 * 60000,
+  lockMs: 15 * 60000,
+  maxLockMs: 24 * 3600e3,
+  globalWindowMs: 3600e3,
+  globalMaxFails: 20,
+  trustMs: 30 * 864e5,
+  alertEveryMs: 3600e3,
+};
+const fails = new Map(); // ip → { count, first, lockUntil, locks }
+const trusted = new Map(); // ip → čas posledního úspěšného přihlášení
+let globalFails = []; // časy špatných pokusů
+let lastAlert = 0;
+
+function clientIp(req) {
+  const remote = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  const local = remote === '127.0.0.1' || remote === '::1';
+  // Za Cloudflare tunelem chodí vše z localhostu, skutečnou adresu posílá Cloudflare v hlavičce.
+  const cf = local && req.headers['cf-connecting-ip'];
+  return String(cf || remote).slice(0, 64);
+}
+const isTrusted = (ip, now) => now - (trusted.get(ip) || 0) < LIMIT.trustMs;
+
+function checkAuth(req) {
+  const now = Date.now();
+  const ip = clientIp(req);
+  const ok = pinOk(req);
+  const rec = fails.get(ip);
+  const locked = rec && rec.lockUntil > now;
+
+  if (locked && !(ok && isTrusted(ip, now))) {
+    return { ok: false, code: 429, retryAfter: Math.ceil((rec.lockUntil - now) / 1000) };
+  }
+  if (ok) {
+    trusted.set(ip, now);
+    fails.delete(ip);
+    return { ok: true };
+  }
+
+  // špatný PIN
+  globalFails = globalFails.filter((t) => now - t < LIMIT.globalWindowMs);
+  globalFails.push(now);
+  const r = rec && now - rec.first < LIMIT.windowMs ? rec : { count: 0, first: now, lockUntil: 0, locks: rec?.locks || 0 };
+  r.count++;
+  const underAttack = globalFails.length >= LIMIT.globalMaxFails && !isTrusted(ip, now);
+  if (r.count >= LIMIT.maxFails || underAttack) {
+    const lockMs = Math.min(LIMIT.maxLockMs, LIMIT.lockMs * 2 ** r.locks);
+    r.lockUntil = now + lockMs;
+    r.locks++;
+    r.count = 0;
+    r.first = now;
+    console.warn(`PIN: ${ip} zablokována na ${Math.round(lockMs / 60000)} min (celkem špatných pokusů za hodinu: ${globalFails.length})`);
+    if (!isTrusted(ip, now) && now - lastAlert > LIMIT.alertEveryMs) {
+      lastAlert = now;
+      pushTo(() => true, {
+        title: 'Někdo zkouší PIN',
+        body: `Za poslední hodinu ${globalFails.length} špatných pokusů o přihlášení. Adresa je zablokovaná. Zvaž delší PIN.`,
+        tag: 'pin',
+        url: '/',
+      }, { topic: 'pin' });
+    }
+  }
+  fails.set(ip, r);
+  if (r.lockUntil > now) return { ok: false, code: 429, retryAfter: Math.ceil((r.lockUntil - now) / 1000) };
+  return { ok: false, code: 401 };
+}
+
+// úklid, ať mapy nerostou donekonečna
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, r] of fails) if (r.lockUntil < now && now - r.first > LIMIT.maxLockMs) fails.delete(ip);
+  for (const [ip, t] of trusted) if (now - t > LIMIT.trustMs) trusted.delete(ip);
+}, 3600e3).unref();
+
 const EVENT_TYPES = new Set([
   'wake', 'sleep', 'pee', 'poop', 'accident', 'eat', 'play', 'train', 'leave', 'return', 'note',
 ]);
@@ -259,7 +340,12 @@ async function api(req, res, url) {
   if (p === '/api/hello' && m === 'GET') {
     return json(res, 200, { dog: DOG, vapidPublicKey: db.vapid.publicKey });
   }
-  if (!pinOk(req)) return json(res, 401, { error: 'Špatný PIN' });
+  const auth = checkAuth(req);
+  if (auth.code === 429) {
+    res.setHeader('Retry-After', String(auth.retryAfter));
+    return json(res, 429, { error: 'Příliš mnoho pokusů', retryAfter: auth.retryAfter });
+  }
+  if (!auth.ok) return json(res, 401, { error: 'Špatný PIN' });
 
   if (p === '/api/state' && m === 'GET') {
     const days = Math.min(60, Number(url.searchParams.get('days') || 8));
@@ -410,7 +496,7 @@ function serveStatic(req, res, url) {
     const ext = path.extname(file);
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.png' || ext === '.svg' ? 'max-age=86400' : 'no-cache',
+      'Cache-Control': ext === '.woff2' ? 'max-age=2592000' : ext === '.png' || ext === '.svg' ? 'max-age=86400' : 'no-cache',
       ...(rel === '/sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
     });
     res.end(data);
