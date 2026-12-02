@@ -1,0 +1,411 @@
+'use strict';
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+
+const LABELS = {
+  wake: ['☀️', 'Vzbudila se'], sleep: ['😴', 'Usnula'], pee: ['💧', 'Čůrání'], poop: ['💩', 'Kakání'],
+  accident: ['⚠️', 'Mimo podložku'], eat: ['🍽️', 'Jídlo'], play: ['🎾', 'Hra'], train: ['🎓', 'Trénink'],
+  leave: ['🚪', 'Odešli jsme'], return: ['🏠', 'Jsme zpět'], note: ['📝', 'Poznámka'], cry: ['🔊', 'Kňučení'],
+};
+
+const store = {
+  get pin() { return localStorage.getItem('bea.pin') || ''; },
+  set pin(v) { localStorage.setItem('bea.pin', v); },
+  get user() { return localStorage.getItem('bea.user') || ''; },
+  set user(v) { localStorage.setItem('bea.user', v); },
+  get cryMode() { return localStorage.getItem('bea.cryMode') || 'nightOrAlone'; },
+  set cryMode(v) { localStorage.setItem('bea.cryMode', v); },
+  get napAlerts() { return localStorage.getItem('bea.nap') !== '0'; },
+  set napAlerts(v) { localStorage.setItem('bea.nap', v ? '1' : '0'); },
+};
+
+let S = null; // poslední stav ze serveru
+let clockOffset = 0;
+let vapidKey = null;
+
+// ---------- API ----------
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', 'x-pin': store.pin, ...(opts.headers || {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (res.status === 401) { showLogin('Špatný PIN'); throw new Error('401'); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.status);
+  return data;
+}
+
+async function refresh() {
+  if (!store.pin) return;
+  try {
+    S = await api('/api/state?days=8');
+    clockOffset = S.now - Date.now();
+    render();
+  } catch (e) { console.warn(e); }
+}
+const now = () => Date.now() + clockOffset;
+
+// ---------- formát ----------
+const pad = (n) => String(n).padStart(2, '0');
+const hm = (ts) => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function dur(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  return m >= 60 ? `${Math.floor(m / 60)}:${pad(m % 60)}` : `0:${pad(m)}`;
+}
+function durWords(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${pad(m % 60)} min`;
+}
+const startOfDay = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const DAYS = ['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'];
+
+// ---------- render ----------
+function render() {
+  if (!S) return;
+  $('#dogName').textContent = S.dog;
+  document.title = `${S.dog} 🐾`;
+  renderStatus();
+  renderTimeline();
+  renderNanny();
+  if (!$('#tab-stats').classList.contains('hidden')) renderStats();
+}
+
+function renderStatus() {
+  const st = S.state;
+  const card = $('#statusCard');
+  const limit = S.settings.awakeLimitMin * 60000;
+  card.classList.toggle('asleep', st.status === 'asleep');
+  $('#btnWake').classList.toggle('hidden', st.status === 'awake');
+  $('#btnSleep').classList.toggle('hidden', st.status === 'asleep');
+  const bar = $('#progressBar');
+
+  if (st.status === 'awake') {
+    const t = now() - st.since;
+    $('#statusLabel').textContent = `Vzhůru od ${hm(st.since)}`;
+    $('#statusTime').textContent = dur(t);
+    const pct = Math.min(100, (t / limit) * 100);
+    bar.style.width = pct + '%';
+    bar.style.background = pct >= 100 ? 'var(--bad)' : pct >= 80 ? 'var(--warn)' : 'var(--ok)';
+    $('#statusHint').textContent =
+      t < 5 * 60000 ? '👉 Hned po probuzení na podložku'
+      : pct >= 100 ? '😴 Čas na šlofík – klid, podložka, pelíšek'
+      : pct >= 80 ? 'Za chvíli šlofík – zklidni hru'
+      : `Šlofík asi v ${hm(st.since + limit)}`;
+  } else if (st.status === 'asleep') {
+    const t = now() - st.since;
+    $('#statusLabel').textContent = `Spí od ${hm(st.since)}`;
+    $('#statusTime').textContent = dur(t);
+    bar.style.width = '100%';
+    bar.style.background = 'rgba(255,255,255,.35)';
+    $('#statusHint').textContent = 'Psst… 🤫';
+  } else {
+    $('#statusLabel').textContent = 'Zatím nic nezapsáno';
+    $('#statusTime').textContent = '--:--';
+    bar.style.width = '0';
+    $('#statusHint').textContent = 'Klepni, co Bea právě dělá';
+  }
+
+  $('#aloneBanner').classList.toggle('hidden', !st.alone);
+  $('#btnLeave').classList.toggle('hidden', st.alone);
+  if (st.alone) $('#aloneFor').textContent = `od ${hm(st.aloneSince)} (${durWords(now() - st.aloneSince)})`;
+  $('#cryBanner').classList.toggle('hidden', !st.crying);
+  if (st.crying) $('#cryFor').textContent = `od ${hm(st.cryingSince)}`;
+}
+
+function renderTimeline() {
+  const from = startOfDay(now());
+  const items = S.events.filter((e) => e.ts >= from).reverse();
+  const ul = $('#timeline');
+  ul.innerHTML = '';
+  if (!items.length) {
+    ul.innerHTML = '<li class="empty">Dnes zatím nic</li>';
+    return;
+  }
+  for (const e of items) {
+    const [icon, label] = LABELS[e.type] || ['•', e.type];
+    const li = document.createElement('li');
+    let extra = '';
+    if (e.type === 'cry') extra = e.open ? ' – právě teď' : ` – ${e.dur >= 60 ? Math.round(e.dur / 60) + ' min' : e.dur + ' s'}`;
+    li.innerHTML = `<span class="t">${hm(e.ts)}</span><span class="i">${icon}</span>
+      <span class="l">${label}${extra}${e.note ? `<br><span class="by">${esc(e.note)}</span>` : ''}</span>
+      <span class="by">${esc(e.by || '')}</span>`;
+    li.onclick = () => openEdit(e);
+    ul.appendChild(li);
+  }
+}
+
+function renderNanny() {
+  const n = S.nanny;
+  const p = $('#nannyPill');
+  if (n.online && n.listening) {
+    p.className = 'pill on';
+    p.textContent = `📱 chůvička${n.battery != null ? ' · ' + Math.round(n.battery * 100) + '%' : ''}`;
+  } else {
+    p.className = 'pill off';
+    p.textContent = '📱 chůvička vyp.';
+  }
+}
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- statistiky ----------
+function sleepIntervals(events, until) {
+  const out = [];
+  let start = null;
+  for (const e of events) {
+    if (e.type === 'sleep' && start == null) start = e.ts;
+    else if (e.type === 'wake' && start != null) { out.push([start, e.ts]); start = null; }
+  }
+  if (start != null) out.push([start, until]);
+  return out;
+}
+function overlap([a, b], from, to) { return Math.max(0, Math.min(b, to) - Math.max(a, from)); }
+
+function renderStats() {
+  const t = now();
+  const ints = sleepIntervals(S.events, t);
+  const last24 = ints.reduce((s, i) => s + overlap(i, t - 864e5, t), 0);
+  $('#sleep24').textContent = ints.length ? durWords(last24) : '–';
+
+  // sloupce po dnech
+  const days = [];
+  for (let k = 6; k >= 0; k--) {
+    const from = startOfDay(t) - k * 864e5;
+    const d = new Date(from);
+    const to = Math.min(from + 864e5, t);
+    days.push({ label: `${DAYS[d.getDay()]} ${d.getDate()}.`, ms: ints.reduce((s, i) => s + overlap(i, from, to), 0) });
+  }
+  const max = 22 * 3600e3;
+  const bars = $('#sleepBars');
+  bars.innerHTML = `<div class="goal" style="bottom:${(18 * 3600e3 / max) * 100}%" title="18 h"></div>`;
+  for (const d of days) {
+    const h = d.ms / 3600e3;
+    bars.insertAdjacentHTML('beforeend', `<div class="bar"><span class="v">${h ? h.toFixed(1) : ''}</span>
+      <div class="fill" style="height:${Math.min(100, (d.ms / max) * 100)}%"></div><span class="d">${d.label}</span></div>`);
+  }
+
+  // noci
+  const [sh, sm] = S.settings.nightStart.split(':').map(Number);
+  const [eh, em] = S.settings.nightEnd.split(':').map(Number);
+  let rows = '';
+  for (let k = 0; k < 7; k++) {
+    const morning = new Date(startOfDay(t) - k * 864e5);
+    const end = new Date(morning); end.setHours(eh, em, 0, 0);
+    const start = new Date(morning); start.setDate(start.getDate() - 1); start.setHours(sh, sm, 0, 0);
+    if (start.getTime() > t) continue;
+    const cries = S.events.filter((e) => e.type === 'cry' && e.ts >= start && e.ts < end);
+    const total = cries.reduce((s, e) => s + (e.dur || 0), 0);
+    const longest = cries.reduce((m, e) => Math.max(m, e.dur || 0), 0);
+    rows += `<tr><td>${DAYS[morning.getDay()]} ${morning.getDate()}.${morning.getMonth() + 1}.</td>
+      <td>${cries.length}×</td><td>${total ? Math.round(total / 60) + ' min' : '–'}</td>
+      <td>${longest ? (longest >= 60 ? Math.round(longest / 60) + ' min' : longest + ' s') : '–'}</td></tr>`;
+  }
+  $('#nightTable').innerHTML = `<table><tr><th>Noc na</th><th>Kňučení</th><th>Celkem</th><th>Nejdelší</th></tr>${rows}</table>`;
+
+  // podložka
+  let prow = '';
+  for (let k = 0; k < 7; k++) {
+    const from = startOfDay(t) - k * 864e5;
+    const d = new Date(from);
+    const ev = S.events.filter((e) => e.ts >= from && e.ts < from + 864e5);
+    const c = (type) => ev.filter((e) => e.type === type).length;
+    prow += `<tr><td>${DAYS[d.getDay()]} ${d.getDate()}.</td><td>${c('pee')}</td><td>${c('poop')}</td><td>${c('accident') || '–'}</td></tr>`;
+  }
+  $('#pottyTable').innerHTML = `<table><tr><th>Den</th><th>💧</th><th>💩</th><th>⚠️ mimo</th></tr>${prow}</table>`;
+}
+
+// ---------- zápis ----------
+let lastLogged = null;
+async function log(type) {
+  let note;
+  if (type === 'note') {
+    note = prompt('Poznámka:');
+    if (!note) return;
+  }
+  try {
+    const ev = await api('/api/events', { method: 'POST', body: { type, by: store.user, note } });
+    lastLogged = ev;
+    if (navigator.vibrate) navigator.vibrate(30);
+    toast(`${LABELS[type][0]} ${LABELS[type][1]} – ${hm(ev.ts)}`);
+    await refresh();
+  } catch (e) { toast('Nepovedlo se: ' + e.message, false); }
+}
+
+let toastTimer;
+function toast(text, undo = true) {
+  $('#toastText').textContent = text;
+  $('#toastUndo').classList.toggle('hidden', !undo);
+  $('#toast').classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').classList.add('hidden'), 5000);
+}
+$('#toastUndo').onclick = async () => {
+  if (!lastLogged) return;
+  await api('/api/events/' + lastLogged.id, { method: 'DELETE' });
+  lastLogged = null;
+  $('#toast').classList.add('hidden');
+  refresh();
+};
+
+let editing = null;
+function openEdit(e) {
+  editing = e;
+  const d = new Date(e.ts);
+  $('#editTitle').textContent = `${LABELS[e.type]?.[0] || ''} ${LABELS[e.type]?.[1] || e.type}`;
+  $('#editTime').value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  $('#editDate').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  $('#editNote').value = e.note || '';
+  $('#editDlg').showModal();
+}
+$('#editDlg').addEventListener('close', async () => {
+  const action = $('#editDlg').returnValue;
+  if (!editing) return;
+  const id = editing.id;
+  editing = null;
+  try {
+    if (action === 'delete') {
+      if (!confirm('Opravdu smazat?')) return;
+      await api('/api/events/' + id, { method: 'DELETE' });
+    } else if (action === 'save') {
+      const [y, mo, da] = $('#editDate').value.split('-').map(Number);
+      const [h, mi] = $('#editTime').value.split(':').map(Number);
+      const ts = new Date(y, mo - 1, da, h, mi).getTime();
+      await api('/api/events/' + id, { method: 'PATCH', body: { ts, note: $('#editNote').value } });
+    }
+    refresh();
+  } catch (e) { toast('Chyba: ' + e.message, false); }
+});
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-log]');
+  if (b) log(b.dataset.log);
+  const t = ev.target.closest('[data-tab]');
+  if (t) {
+    $$('.tabs button').forEach((x) => x.classList.toggle('active', x === t));
+    $$('.tab').forEach((s) => s.classList.toggle('hidden', s.id !== 'tab-' + t.dataset.tab));
+    if (t.dataset.tab === 'stats') renderStats();
+    if (t.dataset.tab === 'settings') fillSettings();
+    window.scrollTo(0, 0);
+  }
+});
+
+// ---------- přihlášení ----------
+function showLogin(err = '') {
+  $('#login').classList.remove('hidden');
+  $('#loginErr').textContent = err;
+  $('#loginUser').value = store.user;
+}
+$('#loginBtn').onclick = async () => {
+  const user = $('#loginUser').value.trim();
+  const pin = $('#loginPin').value.trim();
+  if (!user || !pin) return ($('#loginErr').textContent = 'Vyplň jméno i PIN');
+  store.user = user;
+  store.pin = pin;
+  try {
+    await api('/api/state?days=1');
+    $('#login').classList.add('hidden');
+    refresh();
+  } catch { /* showLogin už proběhlo */ }
+};
+
+// ---------- nastavení ----------
+function fillSettings() {
+  $('#setUser').value = store.user;
+  $('#setCryMode').value = store.cryMode;
+  $('#setNap').checked = store.napAlerts;
+  if (S) {
+    $('#sAwake').value = S.settings.awakeLimitMin;
+    $('#sRepeat').value = S.settings.napRepeatMin;
+    $('#sNightStart').value = S.settings.nightStart.padStart(5, '0');
+    $('#sNightEnd').value = S.settings.nightEnd.padStart(5, '0');
+    $('#sLongCry').value = S.settings.longCryMin;
+  }
+  $('#nannyLink').href = location.origin + '/chuvicka';
+  $('#nannyLink').textContent = location.origin + '/chuvicka';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  $('#iosHint').classList.toggle('hidden', !(ios && !standalone));
+  updatePushUI();
+}
+$('#setUser').onchange = () => { store.user = $('#setUser').value.trim(); resubscribe(); };
+$('#setCryMode').onchange = () => { store.cryMode = $('#setCryMode').value; resubscribe(); };
+$('#setNap').onchange = () => { store.napAlerts = $('#setNap').checked; resubscribe(); };
+$('#btnSaveSettings').onclick = async () => {
+  try {
+    await api('/api/settings', { method: 'POST', body: {
+      awakeLimitMin: +$('#sAwake').value, napRepeatMin: +$('#sRepeat').value,
+      nightStart: $('#sNightStart').value, nightEnd: $('#sNightEnd').value, longCryMin: +$('#sLongCry').value,
+    } });
+    toast('Uloženo ✔', false);
+    refresh();
+  } catch (e) { toast('Chyba: ' + e.message, false); }
+};
+$('#btnLogout').onclick = async () => {
+  if (!confirm('Odhlásit tento telefon?')) return;
+  const sub = await getSub();
+  if (sub) { await api('/api/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe(); }
+  localStorage.removeItem('bea.pin');
+  location.reload();
+};
+
+// ---------- push ----------
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function b64ToU8(b64) {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+async function getSub() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
+}
+async function updatePushUI() {
+  const st = $('#pushStatus');
+  if (!pushSupported()) {
+    st.textContent = 'Tento prohlížeč notifikace nepodporuje (na iPhonu přidej appku na plochu, potřeba iOS 16.4+). Appka musí běžet přes https.';
+    $('#btnPush').disabled = true;
+    return;
+  }
+  const sub = await getSub();
+  $('#btnPush').textContent = sub ? '🔕 Vypnout notifikace' : '🔔 Zapnout notifikace';
+  $('#btnPush').classList.toggle('primary', !sub);
+  $('#btnTestPush').classList.toggle('hidden', !sub);
+  st.textContent = sub ? 'Notifikace jsou zapnuté ✔' : Notification.permission === 'denied'
+    ? 'Notifikace jsou zakázané v nastavení prohlížeče/telefonu.' : 'Notifikace jsou vypnuté.';
+}
+async function resubscribe() {
+  const sub = await getSub();
+  if (sub) await api('/api/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), user: store.user, cryMode: store.cryMode, napAlerts: store.napAlerts } });
+}
+$('#btnPush').onclick = async () => {
+  try {
+    const existing = await getSub();
+    if (existing) {
+      await api('/api/unsubscribe', { method: 'POST', body: { endpoint: existing.endpoint } });
+      await existing.unsubscribe();
+    } else {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error('Notifikace nebyly povoleny');
+      if (!vapidKey) vapidKey = (await (await fetch('/api/hello')).json()).vapidPublicKey;
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(vapidKey) });
+      await api('/api/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), user: store.user, cryMode: store.cryMode, napAlerts: store.napAlerts } });
+    }
+  } catch (e) { toast(e.message, false); }
+  updatePushUI();
+};
+$('#btnTestPush').onclick = async () => {
+  const sub = await getSub();
+  if (sub) await api('/api/test-push', { method: 'POST', body: { endpoint: sub.endpoint } });
+  toast('Odesláno – za pár vteřin by měla přijít notifikace', false);
+};
+
+// ---------- start ----------
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(console.warn);
+if (!store.pin) showLogin();
+else refresh();
+setInterval(refresh, 15000);
+setInterval(() => S && renderStatus(), 1000 * 20);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

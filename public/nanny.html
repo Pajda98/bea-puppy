@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<link rel="icon" href="/icon-192.png">
+<title>Chůvička 🐾</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111; color: #eee; font: 16px/1.4 -apple-system, Roboto, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+  .wrap { width: 100%; max-width: 460px; }
+  h1 { margin: 10px 0 4px; font-size: 1.4rem; }
+  .muted { color: #999; font-size: .9rem; }
+  button { font: inherit; width: 100%; padding: 16px; border-radius: 16px; border: none; margin-top: 12px;
+    background: #f4a259; color: #fff; font-weight: 700; font-size: 1.1rem; }
+  button.sec { background: #2a2a2a; color: #ddd; font-weight: 500; font-size: 1rem; }
+  input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #444; background: #1c1c1c; color: #eee; font: inherit; margin-top: 6px; }
+  .meter { height: 26px; background: #222; border-radius: 99px; position: relative; overflow: hidden; margin: 16px 0 6px; }
+  .meter .lvl { position: absolute; left: 0; top: 0; bottom: 0; background: #4f9d69; transition: width .1s; }
+  .meter .thr { position: absolute; top: 0; bottom: 0; width: 3px; background: #d1495b; }
+  .state { font-size: 2rem; font-weight: 800; text-align: center; margin: 18px 0 4px; }
+  .state.cry { color: #ff6b7d; }
+  .row { display: flex; justify-content: space-between; font-size: .9rem; color: #aaa; }
+  label { display: block; margin-top: 16px; color: #aaa; font-size: .9rem; }
+  input[type=range] { padding: 0; }
+  ul { list-style: none; padding: 0; font-size: .9rem; color: #bbb; max-height: 30vh; overflow: auto; }
+  li { padding: 4px 0; border-bottom: 1px solid #222; }
+  #dark { position: fixed; inset: 0; background: #000; display: none; align-items: flex-end; justify-content: center;
+    padding-bottom: 30px; color: #333; font-size: .8rem; z-index: 9; }
+  .hidden { display: none !important; }
+  .warn { background: #3a2a00; color: #ffcf66; padding: 10px; border-radius: 12px; font-size: .9rem; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📱 Chůvička pro Beu</h1>
+  <p class="muted">Telefon polož k ohrádce (1–2 m), připoj na nabíječku a nech tuhle stránku otevřenou.</p>
+
+  <div id="loginBox" class="hidden">
+    <label>Rodinný PIN <input id="pin" type="password" inputmode="numeric"></label>
+    <button id="savePin">Uložit PIN</button>
+  </div>
+
+  <div id="main">
+    <button id="start">🎙️ Začít poslouchat</button>
+
+    <div id="live" class="hidden">
+      <div id="state" class="state">Ticho 😴</div>
+      <div class="meter"><div id="lvl" class="lvl"></div><div id="thr" class="thr"></div></div>
+      <div class="row"><span id="db">– dB</span><span id="base">pozadí –</span><span id="net">●</span></div>
+
+      <label>Citlivost (o kolik dB hlasitější než pozadí): <b id="sensV"></b>
+        <input id="sens" type="range" min="6" max="30" step="1">
+      </label>
+      <p class="muted">Vyzkoušej: zatleskej nebo napodob kňučení – čára musí přejít přes červenou značku. Lednička ani topení by neměly.</p>
+
+      <div id="wlWarn" class="warn hidden">Obrazovka se může sama zhasnout. Nastav v telefonu delší vypínání displeje (nebo „nikdy“ při nabíjení).</div>
+
+      <button id="darkBtn" class="sec">🌙 Ztmavit obrazovku</button>
+      <button id="stop" class="sec">⏹ Zastavit</button>
+      <h3>Poslední události</h3>
+      <ul id="log"></ul>
+    </div>
+  </div>
+</div>
+<div id="dark">klepni pro rozsvícení · <span id="darkState"></span></div>
+<script src="/nanny.js"></script>
+</body>
+</html>

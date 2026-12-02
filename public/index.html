@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4a259">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bea">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+<title>Bea 🐾</title>
+</head>
+<body>
+
+<div id="login" class="overlay hidden">
+  <div class="card login-card">
+    <img src="/icon-192.png" alt="" class="logo">
+    <h1>Bea 🐾</h1>
+    <p class="muted">Rodinný deník štěněte</p>
+    <label>Kdo jsi?
+      <input id="loginUser" placeholder="např. Táta, Pavla, Ema" maxlength="40" autocomplete="nickname">
+    </label>
+    <label>Rodinný PIN
+      <input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password">
+    </label>
+    <button id="loginBtn" class="primary big">Přihlásit</button>
+    <p id="loginErr" class="err"></p>
+  </div>
+</div>
+
+<header class="top">
+  <div class="brand"><img src="/icon-192.png" alt=""><span id="dogName">Bea</span></div>
+  <div id="nannyPill" class="pill" title="Chůvička">📱 —</div>
+</header>
+
+<main>
+  <!-- DNES -->
+  <section id="tab-today" class="tab">
+    <div id="cryBanner" class="banner cry hidden">🔊 <b>Kňučí</b> <span id="cryFor"></span></div>
+    <div id="aloneBanner" class="banner alone hidden">
+      🚪 Sama doma <span id="aloneFor"></span>
+      <button data-log="return" class="small">🏠 Jsme zpět</button>
+    </div>
+
+    <div id="statusCard" class="card status">
+      <div class="status-label" id="statusLabel">—</div>
+      <div class="status-time" id="statusTime">--:--</div>
+      <div class="progress"><div id="progressBar"></div></div>
+      <div class="status-hint" id="statusHint"></div>
+      <div class="status-actions">
+        <button id="btnWake" data-log="wake" class="big wake">☀️ Vzbudila se</button>
+        <button id="btnSleep" data-log="sleep" class="big sleep">😴 Usnula</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <button data-log="pee">💧<span>Čůrání</span></button>
+      <button data-log="poop">💩<span>Kakání</span></button>
+      <button data-log="accident">⚠️<span>Mimo podložku</span></button>
+      <button data-log="eat">🍽️<span>Jídlo</span></button>
+      <button data-log="play">🎾<span>Hra</span></button>
+      <button data-log="train">🎓<span>Trénink</span></button>
+      <button data-log="leave" id="btnLeave">🚪<span>Odcházíme</span></button>
+      <button data-log="note">📝<span>Poznámka</span></button>
+    </div>
+
+    <h2>Dnes</h2>
+    <ul id="timeline" class="timeline"></ul>
+    <p class="muted center small-text">Klepnutím na záznam opravíš čas nebo ho smažeš.</p>
+  </section>
+
+  <!-- PŘEHLED -->
+  <section id="tab-stats" class="tab hidden">
+    <div class="card">
+      <h2>Spánek za 24 h</h2>
+      <div class="big-number" id="sleep24">–</div>
+      <p class="muted">Cíl v 8–10 týdnech: 18–20 h denně. Počítá se jen to, co zapíšete.</p>
+    </div>
+    <div class="card">
+      <h2>Spánek po dnech</h2>
+      <div id="sleepBars" class="bars"></div>
+    </div>
+    <div class="card">
+      <h2>Noci</h2>
+      <p class="muted">Kňučení zachycené chůvičkou v nočních hodinách.</p>
+      <div id="nightTable"></div>
+    </div>
+    <div class="card">
+      <h2>Podložka</h2>
+      <div id="pottyTable"></div>
+    </div>
+  </section>
+
+  <!-- NASTAVENÍ -->
+  <section id="tab-settings" class="tab hidden">
+    <div class="card">
+      <h2>Tento telefon</h2>
+      <label>Jméno
+        <input id="setUser" maxlength="40">
+      </label>
+      <div id="iosHint" class="note hidden">
+        Na iPhonu fungují notifikace jen z ikony na ploše: <b>Sdílet → Přidat na plochu</b>, pak appku otevři z plochy.
+      </div>
+      <div class="row">
+        <button id="btnPush" class="primary">🔔 Zapnout notifikace</button>
+        <button id="btnTestPush" class="hidden">Test</button>
+      </div>
+      <p id="pushStatus" class="muted"></p>
+      <label>Upozornění na kňučení
+        <select id="setCryMode">
+          <option value="nightOrAlone">V noci a když je sama doma</option>
+          <option value="always">Vždy</option>
+          <option value="never">Nikdy</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="setNap" checked> Připomínat šlofík</label>
+    </div>
+
+    <div class="card">
+      <h2>Společné nastavení</h2>
+      <label>Připomenout šlofík po (min bdění)
+        <input id="sAwake" type="number" min="15" max="240" step="5">
+      </label>
+      <label>Opakovat připomínku po (min)
+        <input id="sRepeat" type="number" min="5" max="120" step="5">
+      </label>
+      <div class="row2">
+        <label>Noc od <input id="sNightStart" type="time"></label>
+        <label>do <input id="sNightEnd" type="time"></label>
+      </div>
+      <label>Upozornit na dlouhé kňučení po (min)
+        <input id="sLongCry" type="number" min="1" max="60">
+      </label>
+      <button id="btnSaveSettings" class="primary">Uložit</button>
+    </div>
+
+    <div class="card">
+      <h2>Chůvička</h2>
+      <p>Na starém telefonu otevři tuto adresu, přihlas se stejným PINem a klepni na <b>Začít poslouchat</b>:</p>
+      <p><a id="nannyLink" href="/chuvicka">/chuvicka</a></p>
+    </div>
+
+    <button id="btnLogout" class="danger">Odhlásit tento telefon</button>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-tab="today" class="active">🐾<span>Dnes</span></button>
+  <button data-tab="stats">📊<span>Přehled</span></button>
+  <button data-tab="settings">⚙️<span>Nastavení</span></button>
+</nav>
+
+<dialog id="editDlg">
+  <form method="dialog">
+    <h3 id="editTitle">Upravit</h3>
+    <label>Čas <input id="editTime" type="time"></label>
+    <label>Den <input id="editDate" type="date"></label>
+    <label>Poznámka <input id="editNote" maxlength="300"></label>
+    <div class="row">
+      <button value="delete" class="danger">Smazat</button>
+      <button value="cancel">Zrušit</button>
+      <button value="save" class="primary">Uložit</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast hidden"><span id="toastText"></span><button id="toastUndo">Zpět</button></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

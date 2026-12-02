@@ -1,0 +1,19 @@
+[Unit]
+Description=Bea - stenecí deník
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/bea
+Environment=BEA_PIN=ZMEN_MNE
+Environment=BEA_DOG=Bea
+Environment=TZ=Europe/Prague
+Environment=PORT=3000
+Environment=HOST=127.0.0.1
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
