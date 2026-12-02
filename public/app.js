@@ -7,6 +7,7 @@ const LABELS = {
   accident: ['accident', 'Nehoda mimo podložku'], eat: ['eat', 'Jídlo'], play: ['play', 'Hra'], train: ['train', 'Trénink'],
   leave: ['leave', 'Odešli jsme'], return: ['home', 'Jsme zpět'], note: ['note', 'Poznámka'], cry: ['cry', 'Kňučení'],
 };
+const CRY_KIND = { whine: 'Kňučení', bark: 'Štěkání', other: 'Jiný zvuk' };
 const iconUrl = (type) => `/icons/${(LABELS[type] || ['note'])[0]}.png`;
 function greeting() {
   const h = new Date().getHours();
@@ -147,10 +148,13 @@ function renderTimeline() {
     const li = document.createElement('li');
     let extra = '';
     if (e.type === 'cry') extra = e.open ? ' – právě teď' : ` – ${e.dur >= 60 ? Math.round(e.dur / 60) + ' min' : e.dur + ' s'}`;
+    const shown = e.type === 'cry' ? CRY_KIND[e.kind] || label : label;
     li.innerHTML = `<span class="t">${hm(e.ts)}</span><img class="i" src="${iconUrl(e.type)}" alt="">
-      <span class="l">${label}${extra}${e.note ? `<br><span class="by">${esc(e.note)}</span>` : ''}</span>
-      <span class="by">${esc(e.by || '')}</span>`;
+      <span class="l">${shown}${extra}${e.note ? `<br><span class="by">${esc(e.note)}</span>` : ''}</span>
+      ${e.clip ? `<button class="play${clipPlaying === e.id ? ' on' : ''}" aria-label="Přehrát nahrávku">${clipPlaying === e.id ? '■' : '▶'}</button>` : `<span class="by">${esc(e.by || '')}</span>`}`;
     li.onclick = () => openEdit(e);
+    const pb = li.querySelector('.play');
+    if (pb) pb.onclick = (ev) => { ev.stopPropagation(); playClip(e.id); };
     ul.appendChild(li);
   }
 }
@@ -158,13 +162,100 @@ function renderTimeline() {
 function renderNanny() {
   const n = S.nanny;
   const p = $('#nannyPill');
-  if (n.online && n.listening) {
+  const on = n.online && n.listening;
+  if (on) {
     p.className = 'pill on';
     $('#nannyText').textContent = `chůvička${n.battery != null ? ' · ' + Math.round(n.battery * 100) + ' %' : ''}`;
   } else {
     p.className = 'pill off';
     $('#nannyText').textContent = 'chůvička vyp.';
   }
+  $('#nannyCard').classList.toggle('hidden', !on && !listening);
+  const info = [];
+  if (n.soothing) info.push(n.soothing === 'voice' ? 'hraje tvůj hlas' : 'hraje šum');
+  if (n.live && !listening) info.push('někdo poslouchá');
+  if (n.battery != null) info.push(`baterie ${Math.round(n.battery * 100)} %${n.charging ? ' ⚡' : n.charging === false ? ' (není na nabíječce)' : ''}`);
+  if (n.smart) info.push('rozpozná štěkání');
+  $('#nannyInfo').textContent = info.join(' · ') || 'poslouchá';
+  $('#btnNoise').classList.toggle('on', n.soothing === 'noise');
+  $('#btnVoice').classList.toggle('on', n.soothing === 'voice');
+  $('#btnNoise').textContent = n.soothing === 'noise' ? 'Vypnout' : 'Šum';
+  $('#btnVoice').textContent = n.soothing === 'voice' ? 'Vypnout' : 'Můj hlas';
+  $('#btnVoice').disabled = !S.voice;
+  $('#btnVoice').title = S.voice ? '' : 'Nejdřív nahraj hlas v Nastavení';
+}
+
+// ---------- živý poslech ----------
+let listening = false, listenRetries = 0;
+async function startListen() {
+  const a = $('#liveAudio');
+  try {
+    const { token } = await api('/api/live/start', { method: 'POST' });
+    listening = true;
+    a.src = `/api/live/stream?t=${token}`;
+    setListenUI('Připojuji…');
+    await a.play();
+    if (listening && !a.paused) setListenUI('Poslouchám');
+  } catch (e) {
+    stopListen(false);
+    toast(e.message === '409' || /neposlouch/i.test(e.message) ? 'Chůvička teď neposlouchá' : 'Poslech nejde: ' + e.message, false, 'nanny');
+  }
+}
+function stopListen(tellServer = true) {
+  const a = $('#liveAudio');
+  listening = false;
+  listenRetries = 0;
+  a.pause();
+  a.removeAttribute('src');
+  a.load();
+  setListenUI();
+  if (tellServer) api('/api/live/stop', { method: 'POST' }).catch(() => {});
+}
+function setListenUI(text) {
+  $('#btnListen').classList.toggle('on', listening);
+  $('#listenText').textContent = listening ? text || 'Poslouchám' : 'Poslouchat';
+}
+$('#btnListen').onclick = () => (listening ? stopListen() : startListen());
+$('#liveAudio').addEventListener('playing', () => { listenRetries = 0; setListenUI('Poslouchám'); });
+$('#liveAudio').addEventListener('waiting', () => listening && setListenUI('Načítám…'));
+// spojení spadlo (třeba se připojil další posluchač a nahrávka začala znovu) → připojit znovu
+for (const evName of ['ended', 'error']) {
+  $('#liveAudio').addEventListener(evName, () => {
+    if (!listening) return;
+    if (listenRetries++ < 3) setTimeout(() => listening && startListen(), 800);
+    else { stopListen(); toast('Spojení s chůvičkou se přerušilo', false, 'nanny'); }
+  });
+}
+
+// ---------- uklidnění na dálku ----------
+async function soothe(kind) {
+  const playing = S?.nanny.soothing === kind;
+  try {
+    await api('/api/soothe', { method: 'POST', body: { kind: playing ? 'stop' : kind } });
+    toast(playing ? 'Vypínám uklidňování' : kind === 'voice' ? 'Chůvička pouští tvůj hlas' : 'Chůvička pouští šum', false, 'nanny');
+    setTimeout(refresh, 1500);
+  } catch (e) { toast('Nejde: ' + e.message, false); }
+}
+$('#btnNoise').onclick = () => soothe('noise');
+$('#btnVoice').onclick = () => soothe('voice');
+
+// ---------- nahrávky kňučení ----------
+let clipPlaying = null, clipAudio = null;
+async function fetchAudioUrl(path) {
+  const r = await fetch(path, { headers: { 'x-pin': store.pin } });
+  if (!r.ok) throw new Error(r.status);
+  return URL.createObjectURL(await r.blob());
+}
+async function playClip(id) {
+  const stopIt = () => { clipAudio?.pause(); if (clipAudio) URL.revokeObjectURL(clipAudio.src); clipAudio = null; clipPlaying = null; S && renderTimeline(); };
+  if (clipPlaying === id) return stopIt();
+  stopIt();
+  try {
+    clipPlaying = id; renderTimeline();
+    clipAudio = new Audio(await fetchAudioUrl('/api/clips/' + id));
+    clipAudio.onended = stopIt;
+    await clipAudio.play();
+  } catch (e) { stopIt(); toast('Nahrávku nejde přehrát', false); }
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -182,8 +273,93 @@ function sleepIntervals(events, until) {
 }
 function overlap([a, b], from, to) { return Math.max(0, Math.min(b, to) - Math.max(a, from)); }
 
+// ---------- graf noci ----------
+let nightOffset = 0; // 0 = poslední noc, 1 = předchozí …
+function nightRange(k) {
+  const t = now();
+  const [sh, sm] = S.settings.nightStart.split(':').map(Number);
+  const [eh, em] = S.settings.nightEnd.split(':').map(Number);
+  // poslední noc, která už začala
+  const start = new Date(t); start.setHours(sh, sm, 0, 0);
+  if (start.getTime() > t) start.setDate(start.getDate() - 1);
+  start.setDate(start.getDate() - k);
+  const end = new Date(start); end.setHours(eh, em, 0, 0);
+  if (end <= start) end.setDate(end.getDate() + 1);
+  return [start.getTime(), end.getTime()];
+}
+async function renderNightChart() {
+  const [from, to] = nightRange(nightOffset);
+  const d = new Date(to);
+  $('#nightLabel').textContent = nightOffset === 0 && now() < to ? 'Tahle noc' : `Noc na ${DAYS[d.getDay()]} ${d.getDate()}. ${d.getMonth() + 1}.`;
+  $('#nightNext').disabled = nightOffset === 0;
+  $('#nightPrev').disabled = nightOffset >= 6;
+  const box = $('#nightChart');
+  let levels = [];
+  try { levels = (await api(`/api/levels?from=${from}&to=${to}`)).levels; } catch {}
+  if (nightRange(nightOffset)[0] !== from) return; // mezitím přepnuto
+  if (!levels.length) {
+    box.innerHTML = '<div class="empty">Z téhle noci nejsou data z chůvičky.</div>';
+    return;
+  }
+  // 5minutové sloupce: nejhlasitější okamžik nad pozadím (0–40 dB)
+  const W = 600, H = 150, top = 8, bottom = 22, span = to - from, bucket = 5 * 60000;
+  const n = Math.ceil(span / bucket);
+  const vals = new Array(n).fill(null);
+  for (const [ts, , max, , base] of levels) {
+    const i = Math.floor((ts - from) / bucket);
+    if (i < 0 || i >= n || base == null) continue;
+    vals[i] = Math.max(vals[i] ?? 0, Math.max(0, Math.min(40, max - base)));
+  }
+  const x = (ts) => ((ts - from) / span) * W;
+  const y = (v) => H - bottom - (v / 40) * (H - top - bottom);
+  const bw = W / n;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Hlasitost během noci">`;
+  // spánek a kňučení jako pozadí
+  for (const [a, b] of sleepIntervals(S.events, now())) {
+    if (b < from || a > to) continue;
+    svg += `<rect x="${x(Math.max(a, from))}" y="${top}" width="${x(Math.min(b, to)) - x(Math.max(a, from))}" height="${H - top - bottom}" fill="rgba(120,100,200,.14)"/>`;
+  }
+  for (const e of S.events) {
+    const cryEnd = e.open ? now() : e.ts + Math.max(60, e.dur || 60) * 1000;
+    if (e.type !== 'cry' || e.ts > to || cryEnd < from) continue;
+    const a = Math.max(e.ts, from), b = Math.min(to, cryEnd);
+    svg += `<rect x="${x(a)}" y="${top}" width="${Math.max(3, x(b) - x(a))}" height="${H - top - bottom}" style="fill:var(--accent-soft)"/>`;
+  }
+  // mřížka po hodinách
+  const h0 = new Date(from); h0.setMinutes(0, 0, 0);
+  for (let h = h0.getTime() + 3600e3; h < to; h += 3600e3) {
+    const hh = new Date(h).getHours();
+    svg += `<line x1="${x(h)}" x2="${x(h)}" y1="${top}" y2="${H - bottom}" style="stroke:var(--line)" stroke-width="1"/>`;
+    if (span <= 6 * 3600e3 || hh % 2 === 0) svg += `<text x="${x(h)}" y="${H - 6}" font-size="11" text-anchor="middle" style="fill:var(--muted)" font-weight="700">${hh}</text>`;
+  }
+  svg += `<line x1="0" x2="${W}" y1="${H - bottom}" y2="${H - bottom}" style="stroke:var(--line)" stroke-width="2"/>`;
+  vals.forEach((v, i) => {
+    if (v == null) return;
+    const h = Math.max(2, H - bottom - y(v));
+    svg += `<rect x="${i * bw + 1}" y="${H - bottom - h}" width="${Math.max(1, bw - 2)}" height="${h}" rx="2" style="fill:var(--accent)" opacity="${v < 6 ? 0.35 : 1}"/>`;
+  });
+  svg += '</svg><div class="tip hidden"></div>';
+  box.innerHTML = svg;
+  const tip = box.querySelector('.tip');
+  const hover = (ev) => {
+    const r = box.getBoundingClientRect();
+    const px = Math.max(0, Math.min(r.width, (ev.touches?.[0] || ev).clientX - r.left));
+    const i = Math.min(n - 1, Math.floor((px / r.width) * n));
+    const v = vals[i];
+    tip.classList.remove('hidden');
+    tip.style.left = Math.max(40, Math.min(r.width - 40, px)) + 'px';
+    tip.textContent = `${hm(from + i * bucket)}  ${v == null ? 'bez dat' : v < 6 ? 'ticho' : '+' + Math.round(v) + ' dB'}`;
+  };
+  box.onpointermove = hover;
+  box.onpointerdown = hover;
+  box.onpointerleave = () => tip.classList.add('hidden');
+}
+$('#nightPrev').onclick = () => { nightOffset = Math.min(6, nightOffset + 1); renderNightChart(); };
+$('#nightNext').onclick = () => { nightOffset = Math.max(0, nightOffset - 1); renderNightChart(); };
+
 function renderStats() {
   const t = now();
+  if (!renderStats.chartAt || Date.now() - renderStats.chartAt > 60000) { renderStats.chartAt = Date.now(); renderNightChart(); }
   const ints = sleepIntervals(S.events, t);
   const last24 = ints.reduce((s, i) => s + overlap(i, t - 864e5, t), 0);
   $('#sleep24').textContent = ints.length ? durWords(last24) : '–';
@@ -307,7 +483,7 @@ document.addEventListener('click', (ev) => {
   if (t) {
     $$('.tabs button').forEach((x) => x.classList.toggle('active', x === t));
     $$('.tab').forEach((s) => s.classList.toggle('hidden', s.id !== 'tab-' + t.dataset.tab));
-    if (t.dataset.tab === 'stats') renderStats();
+    if (t.dataset.tab === 'stats') { renderStats.chartAt = 0; renderStats(); }
     if (t.dataset.tab === 'settings') fillSettings();
     window.scrollTo(0, 0);
   }
@@ -343,7 +519,10 @@ function fillSettings() {
     $('#sNightStart').value = S.settings.nightStart.padStart(5, '0');
     $('#sNightEnd').value = S.settings.nightEnd.padStart(5, '0');
     $('#sLongCry').value = S.settings.longCryMin;
+    $('#sAutoSoothe').value = S.settings.autoSoothe || 'off';
+    $('#sSootheMin').value = S.settings.sootheMin || 10;
   }
+  renderVoice();
   $('#nannyLink').href = location.origin + '/chuvicka';
   $('#nannyLink').textContent = location.origin + '/chuvicka';
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -359,6 +538,7 @@ $('#btnSaveSettings').onclick = async () => {
     await api('/api/settings', { method: 'POST', body: {
       awakeLimitMin: +$('#sAwake').value, napRepeatMin: +$('#sRepeat').value,
       nightStart: $('#sNightStart').value, nightEnd: $('#sNightEnd').value, longCryMin: +$('#sLongCry').value,
+      autoSoothe: $('#sAutoSoothe').value, sootheMin: +$('#sSootheMin').value,
     } });
     toast('Uloženo', false, 'settings');
     refresh();
@@ -370,6 +550,46 @@ $('#btnLogout').onclick = async () => {
   if (sub) { await api('/api/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }).catch(() => {}); await sub.unsubscribe(); }
   localStorage.removeItem('bea.pin');
   location.reload();
+};
+
+// ---------- můj hlas ----------
+function renderVoice() {
+  const v = S?.voice;
+  $('#voiceInfo').textContent = v ? `Nahráno ${new Date(v.ts).toLocaleDateString('cs')}${v.by ? ' · ' + v.by : ''}` : 'Zatím nic nenahráno.';
+  $('#btnPlayVoice').classList.toggle('hidden', !v);
+  $('#btnRecVoice').textContent = recorder ? 'Hotovo' : v ? 'Nahrát znovu' : 'Nahrát hlas';
+}
+let recorder = null, recTimer = null;
+$('#btnRecVoice').onclick = async () => {
+  if (recorder) { recorder.stop(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast('Bez mikrofonu to nejde', false); }
+  const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
+  const chunks = [];
+  recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  recorder.onstop = async () => {
+    clearTimeout(recTimer);
+    stream.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(chunks, { type: (recorder.mimeType || type || 'audio/webm').split(';')[0] });
+    recorder = null;
+    renderVoice();
+    try {
+      const r = await fetch('/api/voice?by=' + encodeURIComponent(store.user), { method: 'POST', headers: { 'x-pin': store.pin, 'Content-Type': blob.type }, body: blob });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+      toast('Hlas uložen', false, 'nanny');
+      await refresh();
+      renderVoice();
+    } catch (e) { toast('Neuloženo: ' + e.message, false); }
+  };
+  recorder.start();
+  recTimer = setTimeout(() => recorder?.stop(), 30000);
+  renderVoice();
+  toast('Nahrávám… mluv klidně, pak klepni na Hotovo', false, 'nanny');
+};
+$('#btnPlayVoice').onclick = async () => {
+  try { const a = new Audio(await fetchAudioUrl('/api/voice')); a.onended = () => URL.revokeObjectURL(a.src); await a.play(); }
+  catch { toast('Nejde přehrát', false); }
 };
 
 // ---------- push ----------

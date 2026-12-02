@@ -12,6 +12,8 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PIN = String(process.env.BEA_PIN || '');
 const DATA_DIR = process.env.BEA_DATA || path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+const CLIPS_DIR = path.join(DATA_DIR, 'clips');
+const LEVELS_DIR = path.join(DATA_DIR, 'levels');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SUBJECT = process.env.BEA_CONTACT || 'mailto:bea@example.com';
 const DOG = process.env.BEA_DOG || 'Bea';
@@ -29,6 +31,8 @@ const DEFAULT_SETTINGS = {
   nightEnd: '05:30',
   longCryMin: 3, // upozornit, když kňučení trvá déle
   nannyOfflineMin: 5,
+  autoSoothe: 'off', // off | noise | voice – při kňučení v noci pustit chůvičkou šum / hlas
+  sootheMin: 10,
 };
 
 let db = {
@@ -40,6 +44,8 @@ let db = {
 };
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(CLIPS_DIR, { recursive: true });
+fs.mkdirSync(LEVELS_DIR, { recursive: true });
 if (fs.existsSync(DB_FILE)) {
   try {
     const loaded = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
@@ -99,7 +105,8 @@ function isNight(date = new Date()) {
   return s > e ? now >= s || now < e : now >= s && now < e;
 }
 
-const nanny = { lastSeen: 0, listening: false, level: null, battery: null };
+const nanny = { lastSeen: 0, listening: false, level: null, battery: null, charging: null, soothing: null, smart: false };
+const activity = []; // [{ts, frac}] podíl hlasitých rámců z heartbeatů za posledních pár minut
 
 // ---------- push ----------
 async function pushTo(filterFn, payload, opts) {
@@ -186,6 +193,54 @@ function tick() {
       }, { topic: 'nanny' });
     }
   }
+
+  // 4) Baterie a nabíječka chůvičky
+  const nannyOn = nanny.listening && now - nanny.lastSeen < 2 * 60000;
+  const nannySubs = (x) => (x.cryMode || 'nightOrAlone') !== 'never';
+  if (nannyOn && nanny.charging === false) {
+    nanny.unpluggedSince = nanny.unpluggedSince || now;
+    if (now - nanny.unpluggedSince > 2 * 60000 && !db.meta.chargePushed) {
+      db.meta.chargePushed = true;
+      save();
+      pushTo(nannySubs, {
+        title: 'Chůvička není na nabíječce',
+        body: nanny.battery != null ? `Baterie ${Math.round(nanny.battery * 100)} %. Připoj starý telefon ke kabelu.` : 'Připoj starý telefon ke kabelu.',
+        tag: 'battery',
+        url: '/',
+      }, { topic: 'battery' });
+    }
+  }
+  if (nannyOn && nanny.battery != null && nanny.battery < 0.2 && nanny.charging !== true && !db.meta.lowBatteryPushed) {
+    db.meta.lowBatteryPushed = true;
+    save();
+    pushTo(nannySubs, {
+      title: `Chůvičce dochází baterie (${Math.round(nanny.battery * 100)} %)`,
+      body: 'Bez nabíječky brzy přestane hlídat.',
+      tag: 'battery',
+      url: '/',
+    }, { topic: 'battery' });
+  }
+
+  // 5) Asi se vzbudila: zapsaný spánek, ale chůvička slyší delší ruch
+  while (activity.length && now - activity[0].ts > 5 * 60000) activity.shift();
+  if (st.status === 'asleep' && now - st.since > 10 * 60000 && db.meta.wakePush?.eventId !== st.statusEventId) {
+    const recent = activity.filter((a) => now - a.ts < 2 * 60000 && a.ts > st.since);
+    const busy = recent.length >= 4 && recent.reduce((a, b) => a + b.frac, 0) / recent.length >= 0.2;
+    const cry = st.crying && now - st.cryingSince > 60000;
+    if (busy || cry) {
+      const token = crypto.randomBytes(16).toString('hex');
+      db.meta.wakePush = { eventId: st.statusEventId, ts: now, token };
+      save();
+      pushTo((x) => x.napAlerts !== false || wantsCry(x, st), {
+        title: `${DOG} se asi vzbudila`,
+        body: cry ? 'Chůvička slyší kňučení. Je čas vstávat?' : 'Chůvička slyší delší ruch. Je vzhůru?',
+        tag: 'wake',
+        url: '/',
+        actions: [{ action: 'wake', title: 'Zapsat probuzení' }],
+        actionToken: token,
+      }, { topic: 'wake', ttl: 1800 });
+    }
+  }
 }
 setInterval(tick, 30000);
 
@@ -201,6 +256,112 @@ function closeCry({ duration, peak, active }) {
   return cry;
 }
 
+// ---------- příkazy pro chůvičku (long-poll) ----------
+let cmdQueue = [];
+let cmdWaiters = [];
+function sendCmd(cmd) {
+  cmdQueue.push({ ...cmd, ts: Date.now() });
+  cmdQueue = cmdQueue.slice(-10);
+  const w = cmdWaiters;
+  cmdWaiters = [];
+  w.forEach((fn) => fn());
+}
+function takeCmds(req) {
+  return new Promise((resolve) => {
+    let t;
+    const done = () => {
+      clearTimeout(t);
+      cmdWaiters = cmdWaiters.filter((x) => x !== done);
+      const q = cmdQueue.filter((c) => Date.now() - c.ts < 60000);
+      cmdQueue = [];
+      resolve(q);
+    };
+    if (cmdQueue.length) return done();
+    t = setTimeout(done, 25000);
+    cmdWaiters.push(done);
+    req.on('close', () => { clearTimeout(t); cmdWaiters = cmdWaiters.filter((x) => x !== done); });
+  });
+}
+
+function soothe(kind, minutes = db.settings.sootheMin) {
+  if (kind === 'voice' && !db.meta.voice) kind = 'noise';
+  sendCmd({ type: 'soothe', kind, minutes });
+}
+
+// ---------- živý poslech: chůvička posílá 1s kousky nahrávky, server je přeposílá posluchačům ----------
+// Nový posluchač potřebuje začátek nahrávky (hlavičku WebM). Kdo přijde do 6 s od začátku, dostane
+// i to, co už bylo; později příchozí spustí novou nahrávku a ostatní se automaticky připojí znovu.
+const live = { id: null, type: 'audio/webm', started: 0, chunks: [], listeners: new Set(), idleSince: 0, lastChunk: 0 };
+const liveTokens = new Map(); // token → expirace
+function startLive() {
+  for (const r of live.listeners) r.end();
+  Object.assign(live, { id: crypto.randomUUID(), started: Date.now(), chunks: [], listeners: new Set(), idleSince: Date.now(), lastChunk: 0 });
+  sendCmd({ type: 'live', id: live.id });
+}
+function stopLive() {
+  if (!live.id) return;
+  for (const r of live.listeners) r.end();
+  live.listeners = new Set();
+  sendCmd({ type: 'live-stop', id: live.id });
+  live.id = null;
+  live.chunks = [];
+}
+setInterval(() => {
+  const now = Date.now();
+  if (live.id && !live.listeners.size && now - live.idleSince > 10000) stopLive();
+  if (live.id && now - live.started > 30 * 60000) stopLive();
+  for (const [t, exp] of liveTokens) if (exp < now) liveTokens.delete(t);
+}, 3000).unref();
+
+// ---------- graf noci: minutové hlasitosti v souborech po dnech ----------
+let lastLevelTs = 0;
+const dayKey = (ts) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+function storeLevels(rows) {
+  const byDay = {};
+  for (const r of rows) {
+    if (!Array.isArray(r) || r.length < 4 || !r.slice(0, 4).every(Number.isFinite)) continue;
+    const [ts, avg, max, loud, base] = r.map(Number);
+    if (ts <= lastLevelTs || ts > Date.now() + 60000) continue;
+    lastLevelTs = ts;
+    (byDay[dayKey(ts)] ||= []).push(JSON.stringify([ts, Math.round(avg), Math.round(max), Math.round(loud), Number.isFinite(base) ? Math.round(base) : null]));
+  }
+  for (const [day, lines] of Object.entries(byDay)) fs.appendFile(path.join(LEVELS_DIR, day + '.jsonl'), lines.join('\n') + '\n', () => {});
+}
+function readLevels(from, to) {
+  const out = [];
+  const days = new Set();
+  for (let t = from; t <= to + 864e5; t += 3600e3) days.add(dayKey(Math.min(t, to)));
+  for (const day of days) {
+    const f = path.join(LEVELS_DIR, day + '.jsonl');
+    if (!fs.existsSync(f)) continue;
+    for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+      try { const r = JSON.parse(line); if (r[0] >= from && r[0] <= to) out.push(r); } catch {}
+    }
+  }
+  const seen = new Set();
+  return out.sort((a, b) => a[0] - b[0]).filter((r) => !seen.has(r[0]) && seen.add(r[0]));
+}
+
+// úklid starých záznamů: klipy 30 dní, hlasitosti 14 dní
+function cleanupFiles() {
+  const now = Date.now();
+  for (const f of fs.readdirSync(CLIPS_DIR)) {
+    const ev = db.events.find((e) => e.id === f);
+    if (!ev || now - ev.ts > 30 * 864e5) {
+      fs.rm(path.join(CLIPS_DIR, f), () => {});
+      if (ev) { delete ev.clip; delete ev.clipType; save(); }
+    }
+  }
+  for (const f of fs.readdirSync(LEVELS_DIR)) {
+    if (now - fs.statSync(path.join(LEVELS_DIR, f)).mtimeMs > 14 * 864e5) fs.rm(path.join(LEVELS_DIR, f), () => {});
+  }
+}
+setInterval(cleanupFiles, 3600e3).unref();
+setTimeout(cleanupFiles, 5000).unref();
+
 // ---------- HTTP ----------
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -212,6 +373,7 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
+  '.bin': 'application/octet-stream',
 };
 
 function json(res, code, obj) {
@@ -239,6 +401,30 @@ function readBody(req) {
         reject(new Error('bad json'));
       }
     });
+  });
+}
+
+function readRaw(req, max) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > max) { reject(new Error('too big')); req.destroy(); } else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+const audioType = (req) => {
+  const t = String(req.headers['content-type'] || '').split(';')[0].trim();
+  return /^audio\/(webm|mp4|ogg|mpeg|aac|wav)$/.test(t) ? t : 'audio/webm';
+};
+function sendFile(res, file, type) {
+  fs.readFile(file, (err, data) => {
+    if (err) return json(res, 404, { error: 'Nenalezeno' });
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, max-age=86400', 'Content-Length': data.length });
+    res.end(data);
   });
 }
 
@@ -340,6 +526,36 @@ async function api(req, res, url) {
   if (p === '/api/hello' && m === 'GET') {
     return json(res, 200, { dog: DOG, vapidPublicKey: db.vapid.publicKey });
   }
+  // akce z notifikace (service worker nemá PIN, má jednorázový token)
+  if (p === '/api/push-action' && m === 'POST') {
+    const b = await readBody(req);
+    const wp = db.meta.wakePush;
+    const tok = Buffer.from(String(b.token || ''));
+    const want = Buffer.from(String(wp?.token || ''));
+    if (!wp || !want.length || b.action !== 'wake' || tok.length !== want.length || !crypto.timingSafeEqual(tok, want)) {
+      return json(res, 403, { error: 'Neplatný odkaz' });
+    }
+    delete wp.token;
+    const st = getState();
+    if (st.status !== 'asleep' || st.statusEventId !== wp.eventId) { save(); return json(res, 200, { ok: true, already: true }); }
+    const ev = { id: crypto.randomUUID(), type: 'wake', ts: Date.now(), by: 'z notifikace' };
+    db.events.push(ev);
+    save();
+    return json(res, 200, { ok: true, event: ev });
+  }
+
+  // živý stream pro <audio> (element neumí poslat PIN v hlavičce, proto krátkodobý token)
+  if (p === '/api/live/stream' && m === 'GET') {
+    const t = url.searchParams.get('t') || '';
+    if (!liveTokens.has(t) || !live.id) return json(res, 403, { error: 'Poslech skončil' });
+    res.writeHead(200, { 'Content-Type': live.type, 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+    for (const c of live.chunks) res.write(c);
+    live.listeners.add(res);
+    req.on('close', () => { live.listeners.delete(res); if (!live.listeners.size) live.idleSince = Date.now(); });
+    return;
+  }
+
   const auth = checkAuth(req);
   if (auth.code === 429) {
     res.setHeader('Retry-After', String(auth.retryAfter));
@@ -356,7 +572,8 @@ async function api(req, res, url) {
       state: getState(),
       night: isNight(),
       settings: db.settings,
-      nanny: { ...nanny, online: Date.now() - nanny.lastSeen < 60000 },
+      nanny: { ...nanny, online: Date.now() - nanny.lastSeen < 60000, live: live.listeners.size },
+      voice: db.meta.voice || null,
       events: sorted().filter((e) => e.ts >= since),
     });
   }
@@ -401,6 +618,8 @@ async function api(req, res, url) {
     num('napRepeatMin', 5, 120);
     num('longCryMin', 1, 60);
     num('nannyOfflineMin', 2, 60);
+    num('sootheMin', 1, 60);
+    if (['off', 'noise', 'voice'].includes(b.autoSoothe)) s.autoSoothe = b.autoSoothe;
     for (const k of ['nightStart', 'nightEnd']) {
       if (/^\d{1,2}:\d{2}$/.test(b[k] || '')) s[k] = b[k];
     }
@@ -450,11 +669,95 @@ async function api(req, res, url) {
     nanny.listening = !!b.listening;
     nanny.level = Number.isFinite(b.level) ? Math.round(b.level) : null;
     nanny.battery = Number.isFinite(b.battery) ? b.battery : null;
+    nanny.charging = typeof b.charging === 'boolean' ? b.charging : null;
+    nanny.soothing = ['noise', 'voice'].includes(b.soothing) ? b.soothing : null;
+    nanny.smart = !!b.smart;
+    if (nanny.charging !== false) delete nanny.unpluggedSince;
+    if (nanny.charging && db.meta.chargePushed) { delete db.meta.chargePushed; save(); }
+    if ((nanny.charging || nanny.battery >= 0.3) && db.meta.lowBatteryPushed) { delete db.meta.lowBatteryPushed; save(); }
+    if (b.listening && Number.isFinite(b.activity)) activity.push({ ts: Date.now(), frac: Math.max(0, Math.min(1, b.activity)) });
+    if (Array.isArray(b.minutes)) storeLevels(b.minutes.slice(0, 200));
     if (db.meta.nannyOfflinePushed) {
       delete db.meta.nannyOfflinePushed;
       save();
     }
-    return json(res, 200, { ok: true, settings: db.settings });
+    return json(res, 200, { ok: true, settings: db.settings, lastMinute: lastLevelTs, hasVoice: !!db.meta.voice });
+  }
+
+  if (p === '/api/nanny/commands' && m === 'GET') {
+    nanny.lastSeen = Date.now();
+    return json(res, 200, { commands: await takeCmds(req) });
+  }
+
+  if (p === '/api/nanny/clip' && m === 'POST') {
+    const ev = db.events.find((e) => e.id === url.searchParams.get('event') && e.type === 'cry');
+    if (!ev) return json(res, 404, { error: 'Nenalezeno' });
+    const data = await readRaw(req, 1.5e6);
+    if (data.length < 500) return json(res, 400, { error: 'Prázdný záznam' });
+    fs.writeFileSync(path.join(CLIPS_DIR, ev.id), data);
+    ev.clip = true;
+    ev.clipType = audioType(req);
+    save();
+    return json(res, 200, { ok: true });
+  }
+
+  const clipMatch = p.match(/^\/api\/clips\/([\w-]+)$/);
+  if (clipMatch && m === 'GET') {
+    const ev = db.events.find((e) => e.id === clipMatch[1] && e.clip);
+    if (!ev) return json(res, 404, { error: 'Nenalezeno' });
+    return sendFile(res, path.join(CLIPS_DIR, ev.id), ev.clipType || 'audio/webm');
+  }
+
+  if (p === '/api/voice' && m === 'POST') {
+    const data = await readRaw(req, 1.5e6);
+    if (data.length < 500) return json(res, 400, { error: 'Prázdná nahrávka' });
+    fs.writeFileSync(path.join(DATA_DIR, 'voice'), data);
+    db.meta.voice = { type: audioType(req), ts: Date.now(), by: clean(url.searchParams.get('by')) };
+    save();
+    return json(res, 200, { ok: true, voice: db.meta.voice });
+  }
+  if (p === '/api/voice' && m === 'GET') {
+    if (!db.meta.voice) return json(res, 404, { error: 'Žádná nahrávka' });
+    return sendFile(res, path.join(DATA_DIR, 'voice'), db.meta.voice.type);
+  }
+
+  if (p === '/api/soothe' && m === 'POST') {
+    const b = await readBody(req);
+    if (b.kind === 'stop') sendCmd({ type: 'soothe-stop' });
+    else if (['noise', 'voice'].includes(b.kind)) {
+      if (b.kind === 'voice' && !db.meta.voice) return json(res, 400, { error: 'Nejdřív nahraj svůj hlas' });
+      soothe(b.kind, Math.min(60, Math.max(1, Number(b.minutes) || db.settings.sootheMin)));
+    } else return json(res, 400, { error: 'kind?' });
+    return json(res, 200, { ok: true, online: Date.now() - nanny.lastSeen < 60000 });
+  }
+
+  if (p === '/api/live/start' && m === 'POST') {
+    if (Date.now() - nanny.lastSeen > 60000 || !nanny.listening) return json(res, 409, { error: 'Chůvička teď neposlouchá' });
+    if (!live.id || Date.now() - live.started > 6000) startLive();
+    const token = crypto.randomBytes(16).toString('hex');
+    liveTokens.set(token, Date.now() + 30 * 60000);
+    return json(res, 200, { token });
+  }
+  if (p === '/api/live/stop' && m === 'POST') {
+    if (!live.listeners.size) stopLive();
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/live/chunk' && m === 'POST') {
+    const id = url.searchParams.get('id');
+    const data = await readRaw(req, 512e3);
+    nanny.lastSeen = Date.now();
+    if (!live.id || id !== live.id) return json(res, 200, { stop: true });
+    if (!live.lastChunk) live.type = audioType(req);
+    live.lastChunk = Date.now();
+    if (Date.now() - live.started < 6000) live.chunks.push(data);
+    for (const r of live.listeners) r.write(data);
+    return json(res, 200, { stop: false });
+  }
+
+  if (p === '/api/levels' && m === 'GET') {
+    const to = Number(url.searchParams.get('to')) || Date.now();
+    const from = Math.max(to - 2 * 864e5, Number(url.searchParams.get('from')) || to - 12 * 3600e3);
+    return json(res, 200, { levels: readLevels(from, to) });
   }
 
   if (p === '/api/nanny/cry' && m === 'POST') {
@@ -465,8 +768,11 @@ async function api(req, res, url) {
       if (st.crying) return json(res, 200, { ok: true, already: true });
       const ev = { id: crypto.randomUUID(), type: 'cry', ts: Date.now(), by: 'chůvička', open: true };
       if (st.alone) ev.note = 'sama doma';
+      if (['whine', 'bark'].includes(b.kind)) ev.kind = b.kind;
       db.events.push(ev);
       save();
+      const auto = db.settings.autoSoothe;
+      if (auto !== 'off' && isNight() && !st.alone) soothe(auto);
       pushTo((x) => wantsCry(x, st), {
         title: `${DOG} kňučí`,
         body: st.alone ? 'Je doma sama – chůvička ji slyší.' : 'Chůvička zachytila zvuk z kotce.',
@@ -477,6 +783,7 @@ async function api(req, res, url) {
     }
     if (b.phase === 'end') {
       const ev = closeCry({ duration: b.duration, peak: b.peak, active: b.active });
+      if (ev && ['whine', 'bark', 'other'].includes(b.kind)) { ev.kind = b.kind; save(); }
       return json(res, 200, { ok: true, event: ev });
     }
     return json(res, 400, { error: 'phase?' });
@@ -496,7 +803,7 @@ function serveStatic(req, res, url) {
     const ext = path.extname(file);
     res.writeHead(200, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.woff2' ? 'max-age=2592000' : ext === '.png' || ext === '.svg' ? 'max-age=86400' : 'no-cache',
+      'Cache-Control': ext === '.woff2' || ext === '.bin' || rel.startsWith('/vendor/') ? 'max-age=2592000' : ext === '.png' || ext === '.svg' ? 'max-age=86400' : 'no-cache',
       ...(rel === '/sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
     });
     res.end(data);

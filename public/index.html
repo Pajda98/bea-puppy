@@ -72,6 +72,19 @@
       </div>
     </section>
 
+    <section id="nannyCard" class="card nanny-card hidden">
+      <div class="nanny-head">
+        <img src="/icons/nanny.png" alt="">
+        <div><b>Chůvička</b><div id="nannyInfo" class="muted small-text"></div></div>
+      </div>
+      <div class="nanny-actions">
+        <button id="btnListen" class="ctl"><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span id="listenText">Poslouchat</span></button>
+        <button id="btnNoise" class="ctl">Šum</button>
+        <button id="btnVoice" class="ctl">Můj hlas</button>
+      </div>
+      <audio id="liveAudio" preload="none"></audio>
+    </section>
+
     <h2>Zapsat</h2>
     <div class="grid">
       <button data-log="pee"><img src="/icons/pee.png" alt="">Čůrání</button>
@@ -91,6 +104,16 @@
 
   <!-- PŘEHLED -->
   <section id="tab-stats" class="tab hidden">
+    <div class="card">
+      <div class="card-head"><img src="/icons/sleep.png" alt=""><h2>Graf noci</h2></div>
+      <div class="night-nav">
+        <button id="nightPrev" class="small" aria-label="Předchozí noc">‹</button>
+        <b id="nightLabel">–</b>
+        <button id="nightNext" class="small" aria-label="Další noc">›</button>
+      </div>
+      <div id="nightChart" class="night-chart"></div>
+      <div class="chart-legend"><span><i class="lg-bar"></i>hlasitost nad pozadím</span><span><i class="lg-cry"></i>kňučení</span><span><i class="lg-sleep"></i>spánek</span></div>
+    </div>
     <div class="card">
       <div class="card-head"><img src="/icons/sleep.png" alt=""><h2>Spánek za 24 h</h2></div>
       <div class="big-number" id="sleep24">–</div>
@@ -151,6 +174,16 @@
       <label>Upozornit na dlouhé kňučení po (min)
         <input id="sLongCry" type="number" min="1" max="60">
       </label>
+      <label>Při kňučení v noci chůvičkou pustit
+        <select id="sAutoSoothe">
+          <option value="off">Nic (jen upozornit)</option>
+          <option value="noise">Šum</option>
+          <option value="voice">Můj nahraný hlas</option>
+        </select>
+      </label>
+      <label>Uklidňovat po dobu (min)
+        <input id="sSootheMin" type="number" min="1" max="60">
+      </label>
       <button id="btnSaveSettings" class="primary big">Uložit</button>
     </div>
 
@@ -158,6 +191,13 @@
       <div class="card-head"><img src="/icons/nanny.png" alt=""><h2>Chůvička</h2></div>
       <p>Na starém telefonu otevři tuto adresu, přihlas se stejným PINem a klepni na <b>Začít poslouchat</b>:</p>
       <p><a id="nannyLink" href="/chuvicka">/chuvicka</a></p>
+      <h3 class="sub">Můj hlas na uklidnění</h3>
+      <p class="muted">Nahraj pár klidných vět (do 30 s). Chůvička je pak umí pustit Bee, když kňučí.</p>
+      <p id="voiceInfo" class="muted small-text"></p>
+      <div class="row">
+        <button id="btnRecVoice" class="primary">Nahrát hlas</button>
+        <button id="btnPlayVoice" class="hidden">Přehrát</button>
+      </div>
     </div>
 
     <button id="btnLogout" class="danger">Odhlásit tento telefon</button>

@@ -1,5 +1,5 @@
 // Service worker: notifikace + offline kostra aplikace
-const CACHE = 'bea-v10';
+const CACHE = 'bea-v11';
 const SHELL = [
   '/', '/index.html', '/app.js', '/yard.js', '/style.css', '/manifest.webmanifest',
   '/icon-192.png', '/icon-512.png', '/bea-stand.png', '/bea-run.png', '/bea-sleep.png', '/room-day.png',
@@ -45,13 +45,28 @@ self.addEventListener('push', (e) => {
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       vibrate: data.tag === 'cry' ? [200, 100, 200, 100, 200] : [150],
-      data: { url: data.url || '/' },
+      actions: Array.isArray(data.actions) ? data.actions.slice(0, 2) : [],
+      data: { url: data.url || '/', actionToken: data.actionToken || null },
     })
   );
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  // tlačítko „Zapsat probuzení“ – zapíše rovnou, bez otevírání appky
+  if (e.action === 'wake' && e.notification.data?.actionToken) {
+    e.waitUntil(
+      fetch('/api/push-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'wake', token: e.notification.data.actionToken }),
+      }).then((r) => self.registration.showNotification(r.ok ? 'Probuzení zapsáno' : 'Nepodařilo se zapsat', {
+        body: r.ok ? 'Bea je vzhůru – nezapomeň na podložku.' : 'Otevři appku a zapiš ho ručně.',
+        tag: 'wake', icon: '/icon-192.png', badge: '/icon-192.png',
+      })).catch(() => self.clients.openWindow('/'))
+    );
+    return;
+  }
   const target = e.notification.data?.url || '/';
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {

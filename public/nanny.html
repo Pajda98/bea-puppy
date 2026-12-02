@@ -55,6 +55,15 @@
   #dark { position: fixed; inset: 0; background: #000; display: none; align-items: flex-end; justify-content: center;
     padding-bottom: 30px; color: #333; font-size: .8rem; z-index: 9; }
   .hidden { display: none !important; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; background: #3d2030; color: #ff9cc0; border-radius: 99px; padding: 6px 12px;
+    font-size: .85rem; font-weight: 800; margin-top: 12px; }
+  .tag::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.4s infinite; }
+  .soothe { display: flex; align-items: center; gap: 10px; background: #1f2d3d; color: #bfe0ff; border-radius: 16px; padding: 12px 14px; margin-top: 12px; font-weight: 800; }
+  .soothe span { flex: 1; }
+  .soothe button { width: auto; margin: 0; padding: 8px 14px; font-size: .9rem; background: #2c4058; }
+  .check { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: .95rem; }
+  .check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex: none; }
+  #resume { position: fixed; inset: auto 16px 24px; width: auto; z-index: 10; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
   .warn { background: #3a2a10; color: #ffcf66; padding: 12px 14px; border-radius: 14px; font-size: .9rem; margin-top: 12px; font-weight: 700; }
   @media (prefers-reduced-motion: reduce) { .state.cry, .scene .bea { animation: none; } button { transition: none; } }
 </style>
@@ -79,13 +88,19 @@
 
     <div id="live" class="hidden">
       <div id="state" class="state">Ticho</div>
+      <div id="liveTag" class="tag hidden">Někdo poslouchá na dálku</div>
+      <div id="soothing" class="soothe hidden"><span id="soothingText">Hraje šum</span><button id="soothingStop">Vypnout</button></div>
       <div class="card">
         <div class="meter"><div id="lvl" class="lvl"></div><div id="thr" class="thr"></div></div>
-        <div class="row"><span id="db">– dB</span><span id="base">pozadí –</span><span id="net">●</span></div>
+        <div class="row"><span id="db">– dB</span><span id="base">pozadí –</span><span id="battery"></span><span id="net">●</span></div>
         <label>Citlivost (o kolik dB hlasitější než pozadí): <b id="sensV"></b>
           <input id="sens" type="range" min="6" max="30" step="1">
         </label>
         <p class="muted">Vyzkoušej: zatleskej nebo napodob kňučení – čára musí přejít přes červenou značku. Lednička ani topení by neměly.</p>
+      </div>
+      <div class="card">
+        <label class="check" style="margin-top:0"><input id="smart" type="checkbox"> Chytré rozpoznávání zvuků</label>
+        <p class="muted" style="margin-top:8px">Model YAMNet pozná kňučení a štěkání od řeči nebo televize a ty pak nehlásí. Na starších telefonech víc hřeje a bere baterii. Stav: <b id="smartState">vypnuto</b></p>
       </div>
 
       <div id="wlWarn" class="warn hidden">Obrazovka se může sama zhasnout. Nastav v telefonu delší vypínání displeje (nebo „nikdy“ při nabíjení).</div>
@@ -97,6 +112,7 @@
     </div>
   </div>
 </div>
+<button id="resume" class="hidden"><img src="/icons/cry.png" alt="">Klepni pro obnovení poslechu</button>
 <div id="dark">klepni pro rozsvícení · <span id="darkState"></span></div>
 <script src="/nanny.js"></script>
 </body>
