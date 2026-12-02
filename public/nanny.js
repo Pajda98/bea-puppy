@@ -403,7 +403,11 @@ const Soothe = {
     }
     node.connect(g);
     node.start();
-    g.gain.linearRampToValueAtTime(kind === 'noise' ? 0.5 : 1, ctx.currentTime + 3);
+    // náběh pozvolna (kvadraticky – ucho vnímá hlasitost logaritmicky), hudba potichu
+    const [vol, fade] = { music: [0.35, 30], noise: [0.5, 20], voice: [1, 3] }[kind];
+    // po krocích lineárních rampách (dají se přerušit při vypnutí, na rozdíl od setValueCurveAtTime)
+    g.gain.setValueAtTime(0, ctx.currentTime);
+    for (let i = 1; i <= 16; i++) g.gain.linearRampToValueAtTime(vol * (i / 16) ** 2, ctx.currentTime + fade * i / 16);
     this.node = node; this.gain = g; this.active = kind;
     this.until = Date.now() + minutes * 60000;
     this.timer = setTimeout(() => this.stop(true), minutes * 60000);
@@ -416,8 +420,8 @@ const Soothe = {
     clearTimeout(this.timer); clearInterval(this.tick);
     if (this.node) {
       const { node, gain } = this;
-      try { gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime); gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 2); } catch {}
-      setTimeout(() => { try { node.stop(); node.disconnect(); gain.disconnect(); } catch {} }, 2200);
+      try { gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime); gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 6); } catch {}
+      setTimeout(() => { try { node.stop(); node.disconnect(); gain.disconnect(); } catch {} }, 6200);
       if (log) addLog('Uklidňování skončilo');
     }
     const was = this.active;
