@@ -1,6 +1,13 @@
 // Service worker: notifikace + offline kostra aplikace
-const CACHE = 'bea-v3';
-const SHELL = ['/', '/index.html', '/app.js', '/style.css', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/bea-awake.svg', '/bea-asleep.svg'];
+const CACHE = 'bea-v9';
+const SHELL = [
+  '/', '/index.html', '/app.js', '/yard.js', '/style.css', '/manifest.webmanifest',
+  '/icon-192.png', '/icon-512.png', '/bea-stand.png', '/bea-run.png', '/bea-sleep.png', '/room-day.png',
+  '/room-night.png', '/fonts/nunito-latin.woff2', '/fonts/nunito-latin-ext.woff2', '/fonts/pixelify-latin.woff2', '/fonts/pixelify-latin-ext.woff2', '/icons/accident.png',
+  '/icons/bell.png', '/icons/cry.png', '/icons/eat.png', '/icons/home.png', '/icons/leave.png', '/icons/nanny.png',
+  '/icons/note.png', '/icons/pee.png', '/icons/play.png', '/icons/poop.png', '/icons/settings.png', '/icons/sleep.png',
+  '/icons/stats.png', '/icons/train.png', '/icons/wake.png',
+];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

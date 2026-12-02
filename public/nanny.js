@@ -99,7 +99,7 @@ function frame() {
     if (calib.length >= 50) {
       calib.sort((a, b) => a - b);
       baseline = Math.max(-75, calib[Math.floor(calib.length / 2)]);
-      $('#state').textContent = 'Ticho 😴';
+      $('#state').textContent = 'Ticho';
       addLog(`Pozadí ${baseline.toFixed(0)} dB`);
     }
     draw(db);
@@ -118,7 +118,7 @@ function frame() {
 
   if (!episode && ratio >= CFG.startRatio && win.length === CFG.windowFrames) {
     episode = { start: t - 3000, lastLoud: t, active: 0, peak: db - baseline };
-    $('#state').textContent = 'Kňučí 🔊';
+    $('#state').textContent = 'Kňučí!';
     $('#state').classList.add('cry');
     addLog('Kňučení začalo');
     post('/api/nanny/cry', { phase: 'start' });
@@ -140,7 +140,7 @@ async function endEpisode() {
   episode = null;
   win = [];
   const duration = Math.max(1, (e.lastLoud - e.start) / 1000);
-  $('#state').textContent = 'Ticho 😴';
+  $('#state').textContent = 'Ticho';
   $('#state').classList.remove('cry');
   addLog(`Kňučení skončilo (${duration >= 60 ? Math.round(duration / 60) + ' min' : Math.round(duration) + ' s'})`);
   await post('/api/nanny/cry', { phase: 'end', duration, active: e.active, peak: e.peak });

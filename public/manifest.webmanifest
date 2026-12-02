@@ -4,8 +4,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#fbf5f1",
-  "theme_color": "#e8457f",
+  "background_color": "#f7efe6",
+  "theme_color": "#f7efe6",
   "lang": "cs",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },

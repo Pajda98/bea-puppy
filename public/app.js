@@ -3,10 +3,16 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
 const LABELS = {
-  wake: ['☀️', 'Vzbudila se'], sleep: ['😴', 'Usnula'], pee: ['💧', 'Čůrání'], poop: ['💩', 'Kakání'],
-  accident: ['⚠️', 'Mimo podložku'], eat: ['🍽️', 'Jídlo'], play: ['🎾', 'Hra'], train: ['🎓', 'Trénink'],
-  leave: ['🚪', 'Odešli jsme'], return: ['🏠', 'Jsme zpět'], note: ['📝', 'Poznámka'], cry: ['🔊', 'Kňučení'],
+  wake: ['wake', 'Vzbudila se'], sleep: ['sleep', 'Usnula'], pee: ['pee', 'Čůrání'], poop: ['poop', 'Kakání'],
+  accident: ['accident', 'Nehoda mimo podložku'], eat: ['eat', 'Jídlo'], play: ['play', 'Hra'], train: ['train', 'Trénink'],
+  leave: ['leave', 'Odešli jsme'], return: ['home', 'Jsme zpět'], note: ['note', 'Poznámka'], cry: ['cry', 'Kňučení'],
 };
+const iconUrl = (type) => `/icons/${(LABELS[type] || ['note'])[0]}.png`;
+function greeting() {
+  const h = new Date().getHours();
+  const part = h < 5 ? 'Dobrou noc' : h < 10 ? 'Dobré ráno' : h < 12 ? 'Dobré dopoledne' : h < 18 ? 'Dobré odpoledne' : 'Dobrý večer';
+  return store.user ? `${part}, ${store.user}` : part;
+}
 
 const store = {
   get pin() { return localStorage.getItem('bea.pin') || ''; },
@@ -65,7 +71,8 @@ const DAYS = ['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'];
 function render() {
   if (!S) return;
   $('#dogName').textContent = S.dog;
-  document.title = `${S.dog} 🐾`;
+  document.title = S.dog;
+  $('#hello').textContent = greeting();
   renderStatus();
   renderTimeline();
   renderNanny();
@@ -77,8 +84,7 @@ function renderStatus() {
   const card = $('#statusCard');
   const limit = S.settings.awakeLimitMin * 60000;
   card.classList.toggle('asleep', st.status === 'asleep');
-  const img = st.status === 'asleep' ? '/bea-asleep.svg' : '/bea-awake.svg';
-  if (!$('#avatar').src.endsWith(img)) $('#avatar').src = img;
+  window.BeaYard?.setMode(st.status === 'asleep' ? 'asleep' : 'awake');
   $('#btnWake').classList.toggle('hidden', st.status === 'awake');
   $('#btnSleep').classList.toggle('hidden', st.status === 'asleep');
   const bar = $('#progressBar');
@@ -91,8 +97,8 @@ function renderStatus() {
     bar.style.width = pct + '%';
     bar.style.background = pct >= 100 ? 'var(--bad)' : pct >= 80 ? 'var(--warn)' : 'var(--ok)';
     $('#statusHint').textContent =
-      t < 5 * 60000 ? '👉 Hned po probuzení na podložku'
-      : pct >= 100 ? '😴 Čas na šlofík – klid, podložka, pelíšek'
+      t < 5 * 60000 ? 'Hned po probuzení na podložku'
+      : pct >= 100 ? 'Čas na šlofík – klid, podložka, pelíšek'
       : pct >= 80 ? 'Za chvíli šlofík – zklidni hru'
       : `Šlofík asi v ${hm(st.since + limit)}`;
   } else if (st.status === 'asleep') {
@@ -101,7 +107,7 @@ function renderStatus() {
     $('#statusTime').textContent = dur(t);
     bar.style.width = '100%';
     bar.style.background = 'rgba(230,196,156,.45)';
-    $('#statusHint').textContent = 'Psst… 🤫';
+    $('#statusHint').textContent = 'Psst… nebudit';
   } else {
     $('#statusLabel').textContent = 'Zatím nic nezapsáno';
     $('#statusTime').textContent = '--:--';
@@ -126,11 +132,11 @@ function renderTimeline() {
     return;
   }
   for (const e of items) {
-    const [icon, label] = LABELS[e.type] || ['•', e.type];
+    const label = (LABELS[e.type] || [null, e.type])[1];
     const li = document.createElement('li');
     let extra = '';
     if (e.type === 'cry') extra = e.open ? ' – právě teď' : ` – ${e.dur >= 60 ? Math.round(e.dur / 60) + ' min' : e.dur + ' s'}`;
-    li.innerHTML = `<span class="t">${hm(e.ts)}</span><span class="i">${icon}</span>
+    li.innerHTML = `<span class="t">${hm(e.ts)}</span><img class="i" src="${iconUrl(e.type)}" alt="">
       <span class="l">${label}${extra}${e.note ? `<br><span class="by">${esc(e.note)}</span>` : ''}</span>
       <span class="by">${esc(e.by || '')}</span>`;
     li.onclick = () => openEdit(e);
@@ -143,10 +149,10 @@ function renderNanny() {
   const p = $('#nannyPill');
   if (n.online && n.listening) {
     p.className = 'pill on';
-    p.textContent = `📱 chůvička${n.battery != null ? ' · ' + Math.round(n.battery * 100) + '%' : ''}`;
+    $('#nannyText').textContent = `chůvička${n.battery != null ? ' · ' + Math.round(n.battery * 100) + ' %' : ''}`;
   } else {
     p.className = 'pill off';
-    p.textContent = '📱 chůvička vyp.';
+    $('#nannyText').textContent = 'chůvička vyp.';
   }
 }
 
@@ -215,7 +221,7 @@ function renderStats() {
     const c = (type) => ev.filter((e) => e.type === type).length;
     prow += `<tr><td>${DAYS[d.getDay()]} ${d.getDate()}.</td><td>${c('pee')}</td><td>${c('poop')}</td><td>${c('accident') || '–'}</td></tr>`;
   }
-  $('#pottyTable').innerHTML = `<table><tr><th>Den</th><th>💧</th><th>💩</th><th>⚠️ mimo</th></tr>${prow}</table>`;
+  $('#pottyTable').innerHTML = `<table><tr><th>Den</th><th><img src="/icons/pee.png" alt="Čůrání"></th><th><img src="/icons/poop.png" alt="Kakání"></th><th><img src="/icons/accident.png" alt="Nehoda"></th></tr>${prow}</table>`;
 }
 
 // ---------- zápis ----------
@@ -230,14 +236,17 @@ async function log(type) {
     const ev = await api('/api/events', { method: 'POST', body: { type, by: store.user, note } });
     lastLogged = ev;
     if (navigator.vibrate) navigator.vibrate(30);
-    toast(`${LABELS[type][0]} ${LABELS[type][1]} – ${hm(ev.ts)}`);
+    toast(`${LABELS[type][1]} · ${hm(ev.ts)}`, true, type);
     await refresh();
+    window.BeaYard?.react(type);
   } catch (e) { toast('Nepovedlo se: ' + e.message, false); }
 }
 
 let toastTimer;
-function toast(text, undo = true) {
+function toast(text, undo = true, icon = null) {
   $('#toastText').textContent = text;
+  $('#toastIcon').classList.toggle('hidden', !icon);
+  if (icon) $('#toastIcon').src = LABELS[icon] ? iconUrl(icon) : `/icons/${icon}.png`;
   $('#toastUndo').classList.toggle('hidden', !undo);
   $('#toast').classList.remove('hidden');
   clearTimeout(toastTimer);
@@ -255,7 +264,7 @@ let editing = null;
 function openEdit(e) {
   editing = e;
   const d = new Date(e.ts);
-  $('#editTitle').textContent = `${LABELS[e.type]?.[0] || ''} ${LABELS[e.type]?.[1] || e.type}`;
+  $('#editTitle').innerHTML = `<img src="${iconUrl(e.type)}" alt="">${esc(LABELS[e.type]?.[1] || e.type)}`;
   $('#editTime').value = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   $('#editDate').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   $('#editNote').value = e.note || '';
@@ -340,7 +349,7 @@ $('#btnSaveSettings').onclick = async () => {
       awakeLimitMin: +$('#sAwake').value, napRepeatMin: +$('#sRepeat').value,
       nightStart: $('#sNightStart').value, nightEnd: $('#sNightEnd').value, longCryMin: +$('#sLongCry').value,
     } });
-    toast('Uloženo ✔', false);
+    toast('Uloženo', false, 'settings');
     refresh();
   } catch (e) { toast('Chyba: ' + e.message, false); }
 };
@@ -371,10 +380,10 @@ async function updatePushUI() {
     return;
   }
   const sub = await getSub();
-  $('#btnPush').textContent = sub ? '🔕 Vypnout notifikace' : '🔔 Zapnout notifikace';
+  $('#btnPush').textContent = sub ? 'Vypnout notifikace' : 'Zapnout notifikace';
   $('#btnPush').classList.toggle('primary', !sub);
   $('#btnTestPush').classList.toggle('hidden', !sub);
-  st.textContent = sub ? 'Notifikace jsou zapnuté ✔' : Notification.permission === 'denied'
+  st.textContent = sub ? 'Notifikace jsou zapnuté.' : Notification.permission === 'denied'
     ? 'Notifikace jsou zakázané v nastavení prohlížeče/telefonu.' : 'Notifikace jsou vypnuté.';
 }
 async function resubscribe() {

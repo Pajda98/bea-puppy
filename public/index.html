@@ -3,21 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#e8457f">
+<meta name="theme-color" content="#f7efe6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17120f" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bea">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="icon" href="/icon-192.png">
+<link rel="preload" href="/fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/pixelify-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<title>Bea 🐾</title>
+<title>Bea</title>
 </head>
 <body>
 
 <div id="login" class="overlay hidden">
   <div class="card login-card">
-    <img src="/bea-awake.svg" alt="Bea" class="logo">
-    <h1>Bea 🐾</h1>
+    <div class="login-scene"><div class="logo" role="img" aria-label="Bea"></div></div>
+    <h1>Bea</h1>
     <p class="muted">Rodinný deník štěněte</p>
     <label>Kdo jsi?
       <input id="loginUser" placeholder="např. Táta, Pavla, Ema" maxlength="40" autocomplete="nickname">
@@ -31,40 +34,54 @@
 </div>
 
 <header class="top">
-  <div class="brand"><img src="/bea-awake.svg" alt=""><span id="dogName">Bea</span></div>
-  <div id="nannyPill" class="pill" title="Chůvička">📱 —</div>
+  <div>
+    <div class="hello" id="hello">Ahoj</div>
+    <div class="brand" id="dogName">Bea</div>
+  </div>
+  <div id="nannyPill" class="pill" title="Chůvička"><img src="/icons/nanny.png" alt=""><span class="dot"></span><span id="nannyText">chůvička</span></div>
 </header>
 
 <main>
   <!-- DNES -->
   <section id="tab-today" class="tab">
-    <div id="cryBanner" class="banner cry hidden">🔊 <b>Kňučí</b> <span id="cryFor"></span></div>
+    <div id="cryBanner" class="banner cry hidden"><img src="/icons/cry.png" alt=""><b>Kňučí</b> <span id="cryFor"></span></div>
     <div id="aloneBanner" class="banner alone hidden">
-      🚪 Sama doma <span id="aloneFor"></span>
-      <button data-log="return" class="small">🏠 Jsme zpět</button>
+      <img src="/icons/leave.png" alt=""><span>Sama doma <span id="aloneFor"></span></span>
+      <button data-log="return" class="small btn-ico"><img src="/icons/home.png" alt="">Jsme zpět</button>
     </div>
 
-    <div id="statusCard" class="card status">
-      <img id="avatar" class="avatar" src="/bea-awake.svg" alt="Bea">
-      <div class="status-label" id="statusLabel">—</div>
-      <div class="status-time" id="statusTime">--:--</div>
-      <div class="progress"><div id="progressBar"></div></div>
-      <div class="status-hint" id="statusHint"></div>
-      <div class="status-actions">
-        <button id="btnWake" data-log="wake" class="big wake">☀️ Vzbudila se</button>
-        <button id="btnSleep" data-log="sleep" class="big sleep">😴 Usnula</button>
+    <section id="statusCard" class="hero">
+      <div id="yard" class="yard" role="img" aria-label="Bea v pokojíčku">
+        <div class="ball" hidden></div>
+        <div class="bea" title="Klepni na Beu">
+          <div class="body"><div class="spr"></div></div>
+          <div class="zzz" aria-hidden="true"><i>z</i><i>z</i><i>Z</i></div>
+        </div>
       </div>
-    </div>
+      <div class="status">
+        <div>
+          <div class="status-label" id="statusLabel">—</div>
+          <div class="status-time" id="statusTime">--:--</div>
+        </div>
+        <div class="status-actions">
+          <button id="btnWake" data-log="wake" class="wake"><img src="/icons/wake.png" alt="">Vzbudila se</button>
+          <button id="btnSleep" data-log="sleep" class="sleep"><img src="/icons/sleep.png" alt="">Usnula</button>
+        </div>
+        <div class="progress"><div id="progressBar"></div></div>
+        <div class="status-hint" id="statusHint"></div>
+      </div>
+    </section>
 
+    <h2>Zapsat</h2>
     <div class="grid">
-      <button data-log="pee">💧<span>Čůrání</span></button>
-      <button data-log="poop">💩<span>Kakání</span></button>
-      <button data-log="accident">⚠️<span>Mimo podložku</span></button>
-      <button data-log="eat">🍽️<span>Jídlo</span></button>
-      <button data-log="play">🎾<span>Hra</span></button>
-      <button data-log="train">🎓<span>Trénink</span></button>
-      <button data-log="leave" id="btnLeave">🚪<span>Odcházíme</span></button>
-      <button data-log="note">📝<span>Poznámka</span></button>
+      <button data-log="pee"><img src="/icons/pee.png" alt="">Čůrání</button>
+      <button data-log="poop"><img src="/icons/poop.png" alt="">Kakání</button>
+      <button data-log="accident"><img src="/icons/accident.png" alt="">Nehoda</button>
+      <button data-log="eat"><img src="/icons/eat.png" alt="">Jídlo</button>
+      <button data-log="play"><img src="/icons/play.png" alt="">Hra</button>
+      <button data-log="train"><img src="/icons/train.png" alt="">Trénink</button>
+      <button data-log="leave" id="btnLeave"><img src="/icons/leave.png" alt="">Odcházíme</button>
+      <button data-log="note"><img src="/icons/note.png" alt="">Poznámka</button>
     </div>
 
     <h2>Dnes</h2>
@@ -75,21 +92,21 @@
   <!-- PŘEHLED -->
   <section id="tab-stats" class="tab hidden">
     <div class="card">
-      <h2>Spánek za 24 h</h2>
+      <div class="card-head"><img src="/icons/sleep.png" alt=""><h2>Spánek za 24 h</h2></div>
       <div class="big-number" id="sleep24">–</div>
       <p class="muted">Cíl v 8–10 týdnech: 18–20 h denně. Počítá se jen to, co zapíšete.</p>
     </div>
     <div class="card">
-      <h2>Spánek po dnech</h2>
+      <div class="card-head"><img src="/icons/stats.png" alt=""><h2>Spánek po dnech</h2></div>
       <div id="sleepBars" class="bars"></div>
     </div>
     <div class="card">
-      <h2>Noci</h2>
+      <div class="card-head"><img src="/icons/cry.png" alt=""><h2>Noci</h2></div>
       <p class="muted">Kňučení zachycené chůvičkou v nočních hodinách.</p>
       <div id="nightTable"></div>
     </div>
     <div class="card">
-      <h2>Podložka</h2>
+      <div class="card-head"><img src="/icons/pee.png" alt=""><h2>Podložka</h2></div>
       <div id="pottyTable"></div>
     </div>
   </section>
@@ -97,7 +114,7 @@
   <!-- NASTAVENÍ -->
   <section id="tab-settings" class="tab hidden">
     <div class="card">
-      <h2>Tento telefon</h2>
+      <div class="card-head"><img src="/icons/bell.png" alt=""><h2>Tento telefon</h2></div>
       <label>Jméno
         <input id="setUser" maxlength="40">
       </label>
@@ -105,7 +122,7 @@
         Na iPhonu fungují notifikace jen z ikony na ploše: <b>Sdílet → Přidat na plochu</b>, pak appku otevři z plochy.
       </div>
       <div class="row">
-        <button id="btnPush" class="primary">🔔 Zapnout notifikace</button>
+        <button id="btnPush" class="primary">Zapnout notifikace</button>
         <button id="btnTestPush" class="hidden">Test</button>
       </div>
       <p id="pushStatus" class="muted"></p>
@@ -120,7 +137,7 @@
     </div>
 
     <div class="card">
-      <h2>Společné nastavení</h2>
+      <div class="card-head"><img src="/icons/settings.png" alt=""><h2>Společné nastavení</h2></div>
       <label>Připomenout šlofík po (min bdění)
         <input id="sAwake" type="number" min="15" max="240" step="5">
       </label>
@@ -134,11 +151,11 @@
       <label>Upozornit na dlouhé kňučení po (min)
         <input id="sLongCry" type="number" min="1" max="60">
       </label>
-      <button id="btnSaveSettings" class="primary">Uložit</button>
+      <button id="btnSaveSettings" class="primary big">Uložit</button>
     </div>
 
     <div class="card">
-      <h2>Chůvička</h2>
+      <div class="card-head"><img src="/icons/nanny.png" alt=""><h2>Chůvička</h2></div>
       <p>Na starém telefonu otevři tuto adresu, přihlas se stejným PINem a klepni na <b>Začít poslouchat</b>:</p>
       <p><a id="nannyLink" href="/chuvicka">/chuvicka</a></p>
     </div>
@@ -148,9 +165,9 @@
 </main>
 
 <nav class="tabs">
-  <button data-tab="today" class="active">🐾<span>Dnes</span></button>
-  <button data-tab="stats">📊<span>Přehled</span></button>
-  <button data-tab="settings">⚙️<span>Nastavení</span></button>
+  <button data-tab="today" class="active"><img src="/icons/home.png" alt="">Dnes</button>
+  <button data-tab="stats"><img src="/icons/stats.png" alt="">Přehled</button>
+  <button data-tab="settings"><img src="/icons/settings.png" alt="">Nastavení</button>
 </nav>
 
 <dialog id="editDlg">
@@ -167,8 +184,9 @@
   </form>
 </dialog>
 
-<div id="toast" class="toast hidden"><span id="toastText"></span><button id="toastUndo">Zpět</button></div>
+<div id="toast" class="toast hidden"><img id="toastIcon" src="/icons/note.png" alt=""><span id="toastText"></span><button id="toastUndo">Zpět</button></div>
 
+<script src="/yard.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

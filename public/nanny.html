@@ -3,64 +3,95 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#17120f">
 <link rel="icon" href="/icon-192.png">
-<title>Chůvička 🐾</title>
+<title>Chůvička</title>
 <style>
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #111; color: #eee; font: 16px/1.4 -apple-system, Roboto, sans-serif;
-    min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+  /* stejný styl jako appka, ale vždy noční – telefon leží u ohrádky */
+  @font-face { font-family: Pixelify; src: url(/fonts/pixelify-latin-ext.woff2) format('woff2'); unicode-range: U+0100-024F, U+1E00-1EFF; font-weight: 400 700; }
+  @font-face { font-family: Pixelify; src: url(/fonts/pixelify-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; font-weight: 400 700; }
+  @font-face { font-family: Nunito; src: url(/fonts/nunito-latin-ext.woff2) format('woff2'); unicode-range: U+0100-024F, U+1E00-1EFF; font-weight: 500 900; }
+  @font-face { font-family: Nunito; src: url(/fonts/nunito-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; font-weight: 500 900; }
+  :root { --bg: #17120f; --surface: #241c18; --surface-2: #1d1713; --line: #33281f; --text: #f6ece4; --muted: #a8907f;
+    --accent: #e8457f; --ok: #4f9d69; --bad: #d1495b; --night: #221c33; color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 500 16px/1.4 Nunito, system-ui, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px 16px 28px; }
   .wrap { width: 100%; max-width: 460px; }
-  h1 { margin: 10px 0 4px; font-size: 1.4rem; }
-  .muted { color: #999; font-size: .9rem; }
-  button { font: inherit; width: 100%; padding: 16px; border-radius: 16px; border: none; margin-top: 12px;
-    background: #e8457f; color: #fff; font-weight: 700; font-size: 1.1rem; }
-  button.sec { background: #2a2a2a; color: #ddd; font-weight: 500; font-size: 1rem; }
-  input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid #444; background: #1c1c1c; color: #eee; font: inherit; margin-top: 6px; }
-  .meter { height: 26px; background: #222; border-radius: 99px; position: relative; overflow: hidden; margin: 16px 0 6px; }
-  .meter .lvl { position: absolute; left: 0; top: 0; bottom: 0; background: #4f9d69; transition: width .1s; }
-  .meter .thr { position: absolute; top: 0; bottom: 0; width: 3px; background: #d1495b; }
-  .state { font-size: 2rem; font-weight: 800; text-align: center; margin: 18px 0 4px; }
-  .state.cry { color: #ff6b7d; }
-  .row { display: flex; justify-content: space-between; font-size: .9rem; color: #aaa; }
-  label { display: block; margin-top: 16px; color: #aaa; font-size: .9rem; }
-  input[type=range] { padding: 0; }
-  ul { list-style: none; padding: 0; font-size: .9rem; color: #bbb; max-height: 30vh; overflow: auto; }
-  li { padding: 4px 0; border-bottom: 1px solid #222; }
+  .hero { border-radius: 28px; overflow: hidden; background: var(--night); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .scene { position: relative; aspect-ratio: 2 / 1; background: url(/room-night.png) center / 100% 100%; image-rendering: pixelated; container-type: inline-size; }
+  .scene .bea { position: absolute; left: 90.5%; bottom: 43.5%; width: 17cqw; height: 11.6cqw; margin-left: -8.5cqw;
+    background: url(/bea-sleep.png) 0 0 / 136cqw 11.6cqw; image-rendering: pixelated; animation: spr 1.6s steps(8) infinite; }
+  @keyframes spr { to { background-position-x: -136cqw; } }
+  .hero-text { padding: 16px 18px 18px; }
+  h1 { margin: 0 0 4px; font-size: 1.35rem; font-weight: 900; letter-spacing: -.3px; display: flex; align-items: center; gap: 8px; }
+  h1 img { width: 28px; height: 28px; image-rendering: pixelated; }
+  h3 { margin: 24px 4px 8px; font-weight: 900; font-size: 1rem; }
+  .muted { color: #b9aee0; font-size: .9rem; margin: 0; font-weight: 600; }
+  .card { background: var(--surface); border-radius: 20px; padding: 16px; margin-top: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+  .card .muted { color: var(--muted); }
+  button { font: inherit; width: 100%; padding: 15px; border-radius: 16px; border: none; margin-top: 14px; display: flex;
+    align-items: center; justify-content: center; gap: 10px; background: var(--accent); color: #fff; font-weight: 800; font-size: 1.05rem;
+    cursor: pointer; transition: transform .08s; }
+  button img { width: 26px; height: 26px; image-rendering: pixelated; }
+  button:active { transform: scale(.97); }
+  button.sec { background: var(--surface); color: var(--text); font-size: 1rem; }
+  input { width: 100%; padding: 12px 14px; border-radius: 14px; border: 2px solid transparent; background: var(--surface-2); color: var(--text); font: inherit; font-weight: 700; margin-top: 6px; }
+  input:focus { outline: none; border-color: var(--accent); }
+  .state { font: 600 2.4rem/1 Pixelify, monospace; text-align: center; padding: 22px 14px; background: var(--surface); border-radius: 22px;
+    margin-top: 14px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+  .state.cry { color: #ff9cc0; background: #3d2030; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(232,69,127,.15); } }
+  .meter { height: 14px; background: var(--line); border-radius: 99px; position: relative; overflow: hidden; margin: 16px 0 8px; }
+  .meter .lvl { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); border-radius: 99px; transition: width .1s; }
+  .meter .thr { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--bad); }
+  .row { display: flex; justify-content: space-between; font-size: .85rem; color: var(--muted); font-weight: 800; }
+  label { display: block; margin-top: 16px; color: var(--muted); font-size: .85rem; font-weight: 800; }
+  input[type=range] { padding: 0; background: none; accent-color: var(--accent); }
+  ul { list-style: none; padding: 4px 14px; margin: 0; font-size: .9rem; color: var(--muted); max-height: 30vh; overflow: auto;
+    background: var(--surface); border-radius: 20px; font-weight: 700; }
+  li { padding: 9px 0; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: none; }
   #dark { position: fixed; inset: 0; background: #000; display: none; align-items: flex-end; justify-content: center;
     padding-bottom: 30px; color: #333; font-size: .8rem; z-index: 9; }
   .hidden { display: none !important; }
-  .warn { background: #3a2a00; color: #ffcf66; padding: 10px; border-radius: 12px; font-size: .9rem; margin-top: 12px; }
+  .warn { background: #3a2a10; color: #ffcf66; padding: 12px 14px; border-radius: 14px; font-size: .9rem; margin-top: 12px; font-weight: 700; }
+  @media (prefers-reduced-motion: reduce) { .state.cry, .scene .bea { animation: none; } button { transition: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <img src="/bea-asleep.svg" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid #c98a4b;float:right">
-  <h1>📱 Chůvička pro Beu</h1>
-  <p class="muted">Telefon polož k ohrádce (1–2 m), připoj na nabíječku a nech tuhle stránku otevřenou.</p>
+  <section class="hero">
+    <div class="scene"><div class="bea" role="img" aria-label="Spící Bea"></div></div>
+    <div class="hero-text">
+      <h1><img src="/icons/nanny.png" alt="">Chůvička pro Beu</h1>
+      <p class="muted">Telefon polož k ohrádce (1–2 m), připoj na nabíječku a nech tuhle stránku otevřenou.</p>
+    </div>
+  </section>
 
-  <div id="loginBox" class="hidden">
-    <label>Rodinný PIN <input id="pin" type="password" inputmode="numeric"></label>
+  <div id="loginBox" class="hidden card">
+    <label style="margin-top:0">Rodinný PIN <input id="pin" type="password" inputmode="numeric"></label>
     <button id="savePin">Uložit PIN</button>
   </div>
 
   <div id="main">
-    <button id="start">🎙️ Začít poslouchat</button>
+    <button id="start"><img src="/icons/cry.png" alt="">Začít poslouchat</button>
 
     <div id="live" class="hidden">
-      <div id="state" class="state">Ticho 😴</div>
-      <div class="meter"><div id="lvl" class="lvl"></div><div id="thr" class="thr"></div></div>
-      <div class="row"><span id="db">– dB</span><span id="base">pozadí –</span><span id="net">●</span></div>
-
-      <label>Citlivost (o kolik dB hlasitější než pozadí): <b id="sensV"></b>
-        <input id="sens" type="range" min="6" max="30" step="1">
-      </label>
-      <p class="muted">Vyzkoušej: zatleskej nebo napodob kňučení – čára musí přejít přes červenou značku. Lednička ani topení by neměly.</p>
+      <div id="state" class="state">Ticho</div>
+      <div class="card">
+        <div class="meter"><div id="lvl" class="lvl"></div><div id="thr" class="thr"></div></div>
+        <div class="row"><span id="db">– dB</span><span id="base">pozadí –</span><span id="net">●</span></div>
+        <label>Citlivost (o kolik dB hlasitější než pozadí): <b id="sensV"></b>
+          <input id="sens" type="range" min="6" max="30" step="1">
+        </label>
+        <p class="muted">Vyzkoušej: zatleskej nebo napodob kňučení – čára musí přejít přes červenou značku. Lednička ani topení by neměly.</p>
+      </div>
 
       <div id="wlWarn" class="warn hidden">Obrazovka se může sama zhasnout. Nastav v telefonu delší vypínání displeje (nebo „nikdy“ při nabíjení).</div>
 
-      <button id="darkBtn" class="sec">🌙 Ztmavit obrazovku</button>
-      <button id="stop" class="sec">⏹ Zastavit</button>
+      <button id="darkBtn" class="sec"><img src="/icons/sleep.png" alt="">Ztmavit obrazovku</button>
+      <button id="stop" class="sec">Zastavit</button>
       <h3>Poslední události</h3>
       <ul id="log"></ul>
     </div>
